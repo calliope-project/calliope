@@ -233,10 +233,7 @@ class Model(ModelStructure):
             )
 
     def __repr__(self) -> str:
-        """Short summary that is valid at every stage of the model lifecycle.
-
-        The dataclass-generated `repr` reads `backend`, which only exists after `build()`.
-        """
+        """Show brief summary of the model's status."""
         return (
             f"Model(name={self.name!r}, built={self.is_built}, solved={self.is_solved})"
         )
