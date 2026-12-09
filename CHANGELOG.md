@@ -20,6 +20,9 @@ They use a reference period of one hour, so they are tighter than `ramping_up` a
 They are applied only in timesteps longer than one hour.
 A new check warns if `flow_ramping` is used with timesteps shorter than one hour, as these constraints assume that the previous timestep is at least one hour long.
 
+|fixed| the `where` helper function no longer drops the enclosing `where` array, so arithmetic inside it (e.g., `where(flow_cap / my_param, my_param)`) is not evaluated on entries the component's `where` string excludes.
+This stops invalid values (e.g., NaN multipliers, which Gurobi rejects) being created for those entries (#913).
+
 ### Internal changes
 
 |fixed| Improved HiGHS backend: faster shadow price extraction; batched variable and constraint construction, leading to model build times on a similar order as the Gurobi backend
