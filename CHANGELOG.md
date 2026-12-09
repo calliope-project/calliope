@@ -24,6 +24,8 @@ A new check warns if `flow_ramping` is used with timesteps shorter than one hour
 
 |fixed| Improved HiGHS backend: faster shadow price extraction; batched variable and constraint construction, leading to model build times on a similar order as the Gurobi backend
 
+|fixed| `repr()` of a model that has not been built no longer raises an `AttributeError` (#918).
+
 |fixed| circular scenario references now raise a clear `ModelError` naming the reference cycle instead of a bare `RecursionError` (#900).
 
 ## 0.7.0 (2026-09-01)

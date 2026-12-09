@@ -232,6 +232,15 @@ class Model(ModelStructure):
                 f"but you are running {version_init}. Proceed with caution!"
             )
 
+    def __repr__(self) -> str:
+        """Short summary that is valid at every stage of the model lifecycle.
+
+        The dataclass-generated `repr` reads `backend`, which only exists after `build()`.
+        """
+        return (
+            f"Model(name={self.name!r}, built={self.is_built}, solved={self.is_solved})"
+        )
+
     @property
     def name(self) -> str | None:
         """Get the model name."""
