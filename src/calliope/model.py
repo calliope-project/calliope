@@ -232,6 +232,12 @@ class Model(ModelStructure):
                 f"but you are running {version_init}. Proceed with caution!"
             )
 
+    def __repr__(self) -> str:
+        """Show brief summary of the model's status."""
+        return (
+            f"Model(name={self.name!r}, built={self.is_built}, solved={self.is_solved})"
+        )
+
     @property
     def name(self) -> str | None:
         """Get the model name."""
