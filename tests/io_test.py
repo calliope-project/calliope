@@ -210,6 +210,29 @@ class TestIO:
             assert os.path.isfile(tmp_path / f"spore_{i}.nc")
         assert not os.path.isfile(tmp_path / "output.nc")
 
+    def test_coord_attrs_round_trip(self, tmp_path):
+        """Coordinate attributes are restored on read, as for data variables."""
+        attrs = {
+            "flag": True,
+            "meta": {"a": 1},
+            "items": ["x"],
+            "nothing": None,
+            "tags": {"x", "y"},
+        }
+        ds = xr.Dataset(
+            {"v": ("costs", [1.0, 2.0], dict(attrs))},
+            coords={"costs": ("costs", ["co2", "monetary"], dict(attrs))},
+        )
+        out_path = tmp_path / "tiny.nc"
+        calliope.io.save_netcdf(ds, "inputs", "w", out_path)
+        # Saving must leave the original dataset untouched.
+        assert ds.costs.attrs == attrs
+
+        from_file = calliope.io.read_netcdf(out_path)["inputs"]
+
+        assert from_file.v.attrs == attrs
+        assert from_file.costs.attrs == attrs
+
 
 class TestYaml:
     TEST_TEXT = {
