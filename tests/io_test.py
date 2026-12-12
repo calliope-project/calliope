@@ -73,6 +73,25 @@ class TestIO:
         assert os.path.isfile(model_file)
 
     @pytest.mark.parametrize(
+        "filename", ["missing.nc", "missing", "missing.unrecognized"]
+    )
+    def test_read_netcdf_missing_file(self, tmp_path, filename):
+        missing_path = tmp_path / filename
+
+        with pytest.raises(FileNotFoundError, match=filename):
+            calliope.read_netcdf(missing_path)
+
+    def test_read_netcdf_missing_groups_are_optional(self, tmp_path):
+        path = tmp_path / "inputs_only.nc"
+        xr.Dataset({"value": ("index", [1])}).to_netcdf(path, group="inputs")
+
+        datasets = calliope.io.read_netcdf(path)
+
+        assert list(datasets["inputs"]["value"].values) == [1]
+        assert not datasets["results"].data_vars
+        assert not datasets["attrs"].data_vars
+
+    @pytest.mark.parametrize(
         ("attr", "expected_type", "expected_val"),
         [
             ("foo_true", bool, True),
