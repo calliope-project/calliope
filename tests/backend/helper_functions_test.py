@@ -732,10 +732,12 @@ class TestInnerWhere:
             _over(dummy_model_data, "timesteps", [False, False, True, False])
         )
 
-    @pytest.mark.parametrize(
-        "fixture", ["expression_map_dim", "expression_get_val_at_index"]
-    )
-    def test_own_index_only(self, request, fixture, dummy_model_data):
+    def test_own_index_only(self, expression_map_dim, dummy_model_data):
         """A helper that does not move values needs exactly what its result needs."""
         where = dummy_model_data.with_inf_as_bool
-        assert request.getfixturevalue(fixture).inner_where(where).equals(where)
+        assert expression_map_dim.inner_where(where).equals(where)
+
+    def test_no_operand(self, expression_get_val_at_index, dummy_model_data):
+        """A helper without an operand has nothing to apply a `where` array to."""
+        with pytest.raises(exceptions.BackendError, match="has no operand"):
+            expression_get_val_at_index.inner_where(dummy_model_data.with_inf_as_bool)

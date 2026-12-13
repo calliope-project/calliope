@@ -495,8 +495,8 @@ class GetValAtIndex(ParsingHelperFunction):
     ALLOWED_IN = ["expression", "where"]
 
     def inner_where(self, where: xr.DataArray, *args, **kwargs) -> xr.DataArray:  # noqa: D102, override
-        # There is no operand, so the mask is never used.
-        return where
+        # There is no operand, so there is nothing to calculate a mask for.
+        raise BackendError(f"`{self.NAME}` has no operand to apply a `where` array to.")
 
     def as_math_string(self, **dim_idx_mapping: str) -> str:  # noqa: D102, override
         dim, idx = self._mapping_to_dim_idx(**dim_idx_mapping)
