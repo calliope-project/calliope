@@ -24,6 +24,8 @@ A new check warns if `flow_ramping` is used with timesteps shorter than one hour
 
 ### Internal changes
 
+|fixed| `calliope.read_netcdf()` now raises a clear `FileNotFoundError` when the requested file does not exist, instead of treating it as a file with empty optional groups.
+
 |fixed| Improved HiGHS backend: faster shadow price extraction; batched variable and constraint construction, leading to model build times on a similar order as the Gurobi backend
 
 |fixed| `repr()` of a model that has not been built no longer raises an `AttributeError` (#918).

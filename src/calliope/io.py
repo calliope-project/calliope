@@ -37,6 +37,8 @@ def read_netcdf(
         try:
             with xr.open_dataset(path, group=group) as model_data:
                 model_data.load()
+        except FileNotFoundError as error:
+            raise FileNotFoundError(f"NetCDF file does not exist: {path}") from error
         except OSError:
             datasets[group] = xr.Dataset()
             continue
