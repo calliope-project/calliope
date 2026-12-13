@@ -31,6 +31,9 @@ TEST_CONFIGS = {
     k: io.read_rich_yaml(Path(__file__).parent / f"{k}_math_tests.yaml")
     for k in ["base", "milp", "storage_inter_cluster"]
 }
+HELPER_FUNCTION_CONFIGS = io.read_rich_yaml(
+    Path(__file__).parent / "helper_function_math_tests.yaml"
+)
 
 
 # FIXME: ideally, this should be taken from Model.math after init.
@@ -271,6 +274,59 @@ class TestInterClusterStorageMath(InternalMathFiles):
     @classmethod
     def config(cls, request):
         return TEST_CONFIGS[cls.FILENAME][request.param]
+
+
+class TestHelperFunctionMath:
+    """Helper functions read their operand at the indexes the constraint needs.
+
+    Every expression of a YAML case must build the case's `lp_file`.
+    """
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def lp_temp_path(cls, tmp_path_factory):
+        return tmp_path_factory.mktemp("lp_files_helper_functions")
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def barebones_config(cls, tmp_path_factory):
+        filepath = tmp_path_factory.mktemp("barebones") / "barebones.yaml"
+        create_pruned_math_file(create_full_math(["base"]), filepath)
+        return {
+            "math_paths": {"base": str(filepath)},
+            "pre_validate_math_strings": False,
+        }
+
+    @pytest.mark.parametrize(
+        ("case", "expression_idx"),
+        [
+            pytest.param(case, idx, id=f"{case}: {expression}")
+            for case, config in HELPER_FUNCTION_CONFIGS.items()
+            for idx, expression in enumerate(config["expressions"])
+        ],
+    )
+    def test_math(self, lp_temp_path, barebones_config, case, expression_idx):
+        """Every expression of a case builds the constraint in its expected LP file."""
+        config = HELPER_FUNCTION_CONFIGS[case]
+        math = AttrDict(config.get("math", {}))
+        math.set_key(
+            "constraints.test",
+            {
+                "foreach": config["foreach"],
+                "where": config["where"],
+                "equations": [{"expression": config["expressions"][expression_idx]}],
+            },
+        )
+        model = util.build_test_model(
+            config.get("overrides", {}),
+            config["scenario"],
+            math_dict=math,
+            **barebones_config,
+        )
+        lp_file = lp_temp_path / case / str(expression_idx) / config["lp_file"]
+        lp_file.parent.mkdir(parents=True)
+        build_lp_file(model, lp_file)
+        compare_lps_new(lp_file)
 
 
 class CustomMathExamples(ABC):

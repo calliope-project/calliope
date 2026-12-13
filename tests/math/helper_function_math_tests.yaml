@@ -1,0 +1,111 @@
+# Helper function test configurations.
+# A helper may read its operand (first argument) at other indexes than the ones the constraint applies to
+# (e.g., `sum` reads all summed techs, `roll` reads the previous timestep).
+# The constraint's `where` only selects where the constraint applies, so moving arithmetic into or out of
+# a helper must not change the constraint: every expression of a case must build the same `lp_file`.
+#
+# Each case builds a constraint `test` with `foreach`, `where` and one of `expressions`,
+# on the test model with `scenario` and `overrides`, plus any extra `math` (e.g., lookups).
+
+sum:
+  description: "Applies to supply techs; the sum reads all techs."
+  scenario: simple_storage,two_hours
+  foreach: [nodes, techs, carriers]
+  where: base_tech==supply AND carrier_out
+  expressions:
+    - flow_cap <= sum(flow_cap, over=techs) * 0.5
+    - flow_cap <= sum(flow_cap * 0.5, over=techs)
+    - flow_cap <= 0.5 * sum(flow_cap, over=techs)
+  lp_file: helper_sum.lp
+
+sum_of_where:
+  description: "Applies to supply techs; the sum reads storage techs only."
+  scenario: simple_storage,two_hours
+  overrides:
+    techs.test_storage.is_storage: true
+  math:
+    lookups:
+      is_storage: {dtype: bool, default: false}
+  foreach: [nodes, techs, carriers]
+  where: base_tech==supply AND carrier_out
+  expressions:
+    - flow_cap <= sum(where(flow_cap, is_storage), over=techs) * 0.5
+    - flow_cap <= sum(where(flow_cap * 0.5, is_storage), over=techs)
+  lp_file: helper_sum_of_where.lp
+
+# A parameter indexed over the summed dimension is read at the summed tech inside the sum,
+# and at the tech the constraint applies to outside it, so these two cases build different constraints.
+sum_param_inside:
+  description: "flow_cap[t] <= sum over t' of flow_out_eff[t'] * flow_cap[t']"
+  scenario: simple_storage,two_hours
+  overrides:
+    techs.test_supply_elec.flow_out_eff: 0.5
+    techs.test_storage.flow_out_eff: 0.25
+  foreach: [nodes, techs, carriers]
+  where: base_tech==supply AND carrier_out
+  expressions:
+    - flow_cap <= sum(flow_cap * flow_out_eff, over=techs)
+  lp_file: helper_sum_param_inside.lp
+
+sum_param_outside:
+  description: "flow_cap[t] <= flow_out_eff[t] * sum over t' of flow_cap[t']"
+  scenario: simple_storage,two_hours
+  overrides:
+    techs.test_supply_elec.flow_out_eff: 0.5
+    techs.test_storage.flow_out_eff: 0.25
+  foreach: [nodes, techs, carriers]
+  where: base_tech==supply AND carrier_out
+  expressions:
+    - flow_cap <= sum(flow_cap, over=techs) * flow_out_eff
+  lp_file: helper_sum_param_outside.lp
+
+reduce_carrier_dim:
+  description: "Applies to the electricity output of a CHP; the sum reads all its output carriers."
+  scenario: simple_chp,two_hours
+  foreach: [nodes, techs, carriers]
+  where: carrier_out AND base_tech==conversion AND carriers==electricity
+  expressions:
+    - flow_cap <= reduce_carrier_dim(flow_cap, out) * 0.5
+    - flow_cap <= reduce_carrier_dim(flow_cap * 0.5, out)
+  lp_file: helper_reduce_carrier_dim.lp
+
+sum_next_n:
+  description: "Applies to the first timestep; the sum reads the first two timesteps."
+  scenario: simple_supply
+  overrides:
+    config.init.subset.timesteps: ["2005-01-01 00:00", "2005-01-01 02:00"]
+  foreach: [nodes, techs, carriers, timesteps]
+  where: base_tech==supply AND carrier_out AND timesteps<=get_val_at_index(timesteps=0)
+  expressions:
+    - flow_out <= sum_next_n(flow_out, timesteps, 2) * 0.5
+    - flow_out <= sum_next_n(flow_out * 0.5, timesteps, 2)
+  lp_file: helper_sum_next_n.lp
+
+roll:
+  description: "Applies to the second timestep; `roll` reads the first."
+  scenario: simple_supply,two_hours
+  foreach: [nodes, techs, carriers, timesteps]
+  where: base_tech==supply AND carrier_out AND timesteps>=get_val_at_index(timesteps=1)
+  expressions:
+    - flow_out <= roll(flow_out, timesteps=1) * 0.5
+    - flow_out <= roll(flow_out * 0.5, timesteps=1)
+  lp_file: helper_roll.lp
+
+select_from_lookup_arrays:
+  description: "Applies to supply techs; the lookup reads their storage partner."
+  scenario: simple_storage,two_hours
+  overrides:
+    techs.test_supply_elec.partner: test_storage
+  math:
+    lookups:
+      partner: {dtype: string}
+  foreach: [nodes, techs, carriers]
+  where: base_tech==supply AND carrier_out
+  expressions:
+    - flow_cap <= select_from_lookup_arrays(flow_cap, techs=partner) * 0.5
+    - flow_cap <= select_from_lookup_arrays(flow_cap * 0.5, techs=partner)
+  lp_file: helper_select_from_lookup_arrays.lp
+
+# `group_sum` and `group_datetime` are covered by unit tests only (tests/backend/helper_functions_test.py):
+# on `main`, they fail to build here because their group index does not align with the dimension's index
+# (string labels with pandas' string dtype, or lookup floats vs integer labels).

@@ -475,19 +475,29 @@ class EvalFunction(EvalArrayOrMath):
     def _eval(self, return_type: RETURN_T) -> str | xr.DataArray:
         """Pass evaluated arguments to evaluated helper function."""
         helper_function = self.func_name.eval(return_type, self.eval_attrs)
-        if helper_function.ignore_where:
-            self.eval_attrs = replace(self.eval_attrs, where_array=xr.DataArray(True))
 
-        args_ = []
-        for arg in self.args:
-            args_.append(self._arg_eval(return_type, arg))
+        kwargs_ = {
+            kwarg_name: self._arg_eval(return_type, kwarg_val)
+            for kwarg_name, kwarg_val in self.kwargs.items()
+        }
+        if not self.args:
+            return helper_function(**kwargs_)
 
-        kwargs_ = {}
-        for kwarg_name, kwarg_val in self.kwargs.items():
-            kwargs_[kwarg_name] = self._arg_eval(return_type, kwarg_val)
+        # The operand (first argument) is what the helper works on.
+        # The other arguments say how it is used, so they are evaluated first.
+        operand, *other_args = self.args
+        other_args_ = [self._arg_eval(return_type, arg) for arg in other_args]
 
-        evaluated = helper_function(*args_, **kwargs_)
-        return evaluated
+        if return_type == "array" and self.eval_attrs.apply_where:
+            # `where` marks where the helper's result is needed.
+            # Work out where the operand is needed to calculate it, and only calculate it there.
+            inner_where = helper_function.inner_where(
+                self.eval_attrs.where_array, *other_args_, **kwargs_
+            )
+            self.eval_attrs = replace(self.eval_attrs, where_array=inner_where)
+
+        operand_ = self._arg_eval(return_type, operand)
+        return helper_function(operand_, *other_args_, **kwargs_)
 
     def as_math_string(self) -> str:  # noqa: D102, override
         return self._eval("math_string")

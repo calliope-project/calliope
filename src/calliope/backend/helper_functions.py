@@ -25,6 +25,16 @@ _registry: dict[
 ] = {"where": {}, "expression": {}}
 
 
+def _as_bool(array: xr.DataArray) -> xr.DataArray:
+    """Treat NaN and 0 as False, and everything else as True."""
+    return array.fillna(False).astype(bool)
+
+
+def _reduce_where(where: xr.DataArray, dims: list[str]) -> xr.DataArray:
+    """A value is needed if it is needed anywhere along `dims`."""
+    return where.any([dim for dim in dims if dim in where.dims])
+
+
 class ParsingHelperFunction(ABC):
     """Abstract base class for helper function parsing."""
 
@@ -48,10 +58,25 @@ class ParsingHelperFunction(ABC):
     def NAME(self) -> str:
         """Helper function name that is used in the math expression/where string."""
 
-    @property
-    def ignore_where(self) -> bool:
-        """If True, `where` arrays will not be applied to the incoming data variables (valid for expression helpers)."""
-        return False
+    @abstractmethod
+    def inner_where(self, where: xr.DataArray, *args, **kwargs) -> xr.DataArray:
+        """Mark which values of the operand are needed.
+
+        `where` is True where the helper's result is needed.
+        Return a mask that is True where the operand is needed to calculate results,
+        and False elsewhere.
+
+        If each result uses the operand at the same index (nothing is moved or combined),
+        return `where` unchanged.
+
+        Args:
+            where (xr.DataArray): Boolean array, True where the helper's result is needed.
+            *args: The helper's evaluated positional arguments, except the operand (the first).
+            **kwargs: The helper's evaluated keyword arguments.
+
+        Returns:
+            xr.DataArray: Boolean array, True where the operand is needed.
+        """
 
     @abstractmethod
     def as_math_string(self, *args, **kwargs) -> str:
@@ -201,6 +226,12 @@ class WhereAny(ParsingHelperFunction):
     #:
     ALLOWED_IN = ["where"]
 
+    def inner_where(  # noqa: D102, override
+        self, where: xr.DataArray, *, over: xr.DataArray | list[xr.DataArray]
+    ) -> xr.DataArray:
+        # Reducing needs every value along the reduced dimensions.
+        return _reduce_where(where, self._to_str_list(over))
+
     def as_math_string(  # noqa: D102, override
         self, array: str, *, over: str | list[str | xr.DataArray]
     ) -> str:
@@ -251,6 +282,12 @@ class Sum(ParsingHelperFunction):
         substack_overstring = rf"\substack{{{overstring}}}"
         return rf"\sum\limits_{{{substack_overstring}}} ({array})"
 
+    def inner_where(  # noqa: D102, override
+        self, where: xr.DataArray, *, over: xr.DataArray | list[xr.DataArray]
+    ) -> xr.DataArray:
+        # A sum needs every value it adds up.
+        return _reduce_where(where, self._to_str_list(over))
+
     def as_array(
         self, array: xr.DataArray, *, over: xr.DataArray | list[xr.DataArray]
     ) -> xr.DataArray:
@@ -283,6 +320,13 @@ class ReduceCarrierDim(ParsingHelperFunction):
     def as_math_string(self, array: str, flow_direction: Literal["in", "out"]) -> str:  # noqa: D102, override
         return rf"\sum\limits_{{\text{{carrier}} \in \text{{carrier_{flow_direction}}}}} ({array})"
 
+    def inner_where(  # noqa: D102, override
+        self, where: xr.DataArray, flow_direction: Literal["in", "out"]
+    ) -> xr.DataArray:
+        # A sum over carriers needs only the carriers the tech actually has.
+        carrier_array = self._attrs.input_data[f"carrier_{flow_direction}"]
+        return _reduce_where(where, ["carriers"]) & _as_bool(carrier_array)
+
     def as_array(
         self, array: xr.DataArray, flow_direction: Literal["in", "out"]
     ) -> xr.DataArray:
@@ -309,8 +353,6 @@ class SelectFromLookupArrays(ParsingHelperFunction):
     NAME = "select_from_lookup_arrays"
     #:
     ALLOWED_IN = ["expression"]
-    #:
-    ignore_where = True
 
     def as_math_string(self, array: str, **lookup_arrays: str) -> str:  # noqa: D102, override
         new_strings = {
@@ -319,6 +361,45 @@ class SelectFromLookupArrays(ParsingHelperFunction):
         }
         array = self._update_iterator(array, new_strings, "add")
         return array
+
+    def inner_where(  # noqa: D102, override
+        self, where: xr.DataArray, **lookup_arrays: xr.DataArray
+    ) -> xr.DataArray:
+        # A looked-up value needs only the value it looks up.
+        # Lookups only move values along their own dimensions, so other dimensions keep the mask as is.
+        lookups = {
+            dim: self._attrs.input_data[lookup.name]
+            for dim, lookup in lookup_arrays.items()
+        }
+        lookup_grid = xr.broadcast(*lookups.values())[0]
+        lookup_dims = list(lookup_grid.dims)
+        needed = (
+            _as_bool(where).broadcast_like(lookup_grid).transpose(*lookup_dims, ...)
+        )
+        lookup_shape = tuple(needed.sizes[dim] for dim in lookup_dims)
+
+        # For each lookup, the value it points to (invalid if the lookup is empty).
+        is_valid = np.ones(lookup_shape, dtype=bool)
+        read_at = []
+        for axis, dim in enumerate(lookup_dims):
+            if dim in lookups:
+                labels = (
+                    lookups[dim].broadcast_like(lookup_grid).transpose(*lookup_dims)
+                )
+                at = needed.indexes[dim].get_indexer(labels.values.ravel())
+                at = at.reshape(lookup_shape)
+                is_valid &= at >= 0
+            else:
+                at = np.indices(lookup_shape)[axis]
+            read_at.append(np.where(is_valid, at, 0))
+        read_from = np.ravel_multi_index(read_at, lookup_shape).ravel()
+        valid = np.flatnonzero(is_valid.ravel())
+
+        # A value is needed if any needed lookup points to it.
+        needed_by_lookup = needed.values.reshape(len(read_from), -1)
+        is_read = np.zeros_like(needed_by_lookup)
+        np.logical_or.at(is_read, read_from[valid], needed_by_lookup[valid])
+        return needed.copy(data=is_read.reshape(needed.shape))
 
     def as_array(
         self, array: xr.DataArray, **lookup_arrays: xr.DataArray
@@ -413,6 +494,10 @@ class GetValAtIndex(ParsingHelperFunction):
     #:
     ALLOWED_IN = ["expression", "where"]
 
+    def inner_where(self, where: xr.DataArray, *args, **kwargs) -> xr.DataArray:  # noqa: D102, override
+        # There is no operand, so the mask is never used.
+        return where
+
     def as_math_string(self, **dim_idx_mapping: str) -> str:  # noqa: D102, override
         dim, idx = self._mapping_to_dim_idx(**dim_idx_mapping)
         return f"{dim}[{idx}]"
@@ -472,8 +557,6 @@ class Roll(ParsingHelperFunction):
     NAME = "roll"
     #:
     ALLOWED_IN = ["expression"]
-    #:
-    ignore_where = True
 
     def as_math_string(self, array: str, **roll_kwargs: str) -> str:  # noqa: D102, override
         new_strings = {
@@ -481,6 +564,13 @@ class Roll(ParsingHelperFunction):
         }
         component = self._update_iterator(array, new_strings, "add")
         return component
+
+    def inner_where(  # noqa: D102, override
+        self, where: xr.DataArray, **roll_kwargs: int
+    ) -> xr.DataArray:
+        # A shifted value needs the value it was shifted from (i needs i - n).
+        shifts = {dim: -int(n) for dim, n in roll_kwargs.items() if dim in where.dims}
+        return where.roll(shifts) if shifts else where
 
     def as_array(self, array: xr.DataArray, **roll_kwargs: int) -> xr.DataArray:
         """Roll (a.k.a., shift) the array along the given dimension(s) by the given number of places.
@@ -517,11 +607,15 @@ class Where(ParsingHelperFunction):
     NAME = "where"
     #:
     ALLOWED_IN = ["expression"]
-    #:
-    ignore_where = True
 
     def as_math_string(self, array: str, condition: str) -> str:  # noqa: D102, override
         return rf"({array} \text{{if }} {condition} == True)"
+
+    def inner_where(  # noqa: D102, override
+        self, where: xr.DataArray, condition: xr.DataArray
+    ) -> xr.DataArray:
+        # A filtered value is only needed where the filter is True.
+        return where & _as_bool(condition)
 
     def as_array(self, array: xr.DataArray, condition: xr.DataArray) -> xr.DataArray:
         """Apply a `where` condition to a math array within an expression string.
@@ -575,8 +669,10 @@ class MapDim(ParsingHelperFunction):
     NAME = "map_dim"
     #:
     ALLOWED_IN = ["expression", "where"]
-    #:
-    ignore_where = True
+
+    def inner_where(self, where: xr.DataArray, *args, **kwargs) -> xr.DataArray:  # noqa: D102, override
+        # Nothing is moved, so the operand is needed exactly where the result is.
+        return where
 
     def as_math_string(self, dim: str, mapper: str) -> str:  # noqa: D102, override
         return f"[{dim} = {mapper}]"
@@ -642,6 +738,36 @@ class GroupSum(ParsingHelperFunction):
         foreach_string = r" \\ ".join([*over, sum_lim_string])
         overstring = rf"\substack{{{foreach_string}}}"
         return rf"\sum\limits_{{{overstring}}} ({array})"
+
+    def inner_where(  # noqa: D102, override
+        self, where: xr.DataArray, groupby: xr.DataArray, group_dim: xr.DataArray
+    ) -> xr.DataArray:
+        return self._where_on_group_members(where, groupby, str(group_dim.name))
+
+    @staticmethod
+    def _where_on_group_members(
+        where: xr.DataArray, groupby: xr.DataArray, group_dim: str
+    ) -> xr.DataArray:
+        """A group total needs the values of all members of its group."""
+        where = _reduce_where(where, list(groupby.dims))
+        if group_dim not in where.dims:
+            return where
+
+        members = groupby.stack(_members=groupby.dims)
+        is_member = members.notnull()
+        if not is_member.any():
+            return xr.zeros_like(where.isel({group_dim: 0}, drop=True))
+        # Non-members get a placeholder group, which is masked out below.
+        groups = members.where(is_member, members[is_member][0])
+        where_by_group = where.reindex(
+            {group_dim: np.unique(members[is_member].values)}, fill_value=False
+        )
+        return (
+            where_by_group.sel({group_dim: groups})
+            .where(is_member, False)
+            .drop_vars(group_dim)
+            .unstack("_members")
+        )
 
     def as_array(
         self, array: xr.DataArray, groupby: xr.DataArray, group_dim: xr.DataArray
@@ -727,6 +853,19 @@ class GroupDatetime(ParsingHelperFunction):
 
         return rf"\sum\limits_{{{overstring}}} ({array})"
 
+    def inner_where(  # noqa: D102, override
+        self, where: xr.DataArray, over: xr.DataArray, group: xr.DataArray
+    ) -> xr.DataArray:
+        groupby = self._datetime_groupby(self._attrs.input_data[over.name], group)
+        return GroupSum._where_on_group_members(where, groupby, str(group.name))
+
+    def _datetime_groupby(
+        self, datetimes: xr.DataArray, group: xr.DataArray
+    ) -> xr.DataArray:
+        """The group (e.g., date or month) of each datetime."""
+        dtype = DTYPE_OPTIONS[self._attrs.math.dimensions[group.name].dtype]
+        return getattr(datetimes.dt, group.name).astype(dtype)
+
     def as_array(
         self, array: xr.DataArray, over: xr.DataArray, group: xr.DataArray
     ) -> xr.DataArray:
@@ -792,10 +931,9 @@ class GroupDatetime(ParsingHelperFunction):
                         - expression: "group_datetime(flow_in, timesteps, month) <= source_use_max_monthly"
             ```
         """
-        dtype = DTYPE_OPTIONS[self._attrs.math.dimensions[group.name].dtype]
         group_sum_helper = GroupSum(self._return_type, self._attrs)
         array = group_sum_helper(
-            array, getattr(array[over.name].dt, group.name).astype(dtype), group
+            array, self._datetime_groupby(array[over.name], group), group
         )
 
         return array
@@ -820,6 +958,20 @@ class SumNextN(ParsingHelperFunction):
         )
 
         return rf"\sum\limits_{{\text{{{new_iterator}}}={over_singular}}}^{{{over_singular}+{N}}} ({updated_iterator_array})"
+
+    def inner_where(  # noqa: D102, override
+        self, where: xr.DataArray, over: xr.DataArray, N: int
+    ) -> xr.DataArray:
+        # Step j is used by the sums starting at steps j - N + 1 to j.
+        dim = str(over.name)
+        if dim not in where.dims:
+            return where
+        # Number of needed sums starting at or before each step.
+        n_needed = where.copy(
+            data=np.cumsum(where.values, axis=where.get_axis_num(dim), dtype=np.int32)
+        )
+        # Subtracting the count from N steps back leaves the needed sums that use step j.
+        return (n_needed - n_needed.shift({dim: int(N)}, fill_value=0)) > 0
 
     def as_array(self, array: xr.DataArray, over: xr.DataArray, N: int) -> xr.DataArray:
         """Sum values from current up to N from current on the dimension `over`.

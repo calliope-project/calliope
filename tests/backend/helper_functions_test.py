@@ -598,3 +598,144 @@ class TestAsMathString:
         map_dim = request.getfixturevalue(fixture)
         map_dim_string = map_dim(r"\text{foo}", r"\textit{bar}_\text{techs}")
         assert map_dim_string == r"[\text{foo} = \textit{bar}_\text{techs}]"
+
+
+def _over(data: xr.Dataset, dim: str, values: list) -> xr.DataArray:
+    """A 1-D array over `dim`, with `dim`'s coordinates from `data`."""
+    return xr.DataArray(values, coords={dim: data[dim]})
+
+
+class TestInnerWhere:
+    """Arithmetic inside a helper is only calculated where the helper's result needs it.
+
+    E.g.:
+    - if a sum over techs is needed for tech A, arithmetic is calculated for every tech
+    - if a value shifted by one timestep is needed at t1, it is calculated at t0 only.
+
+    Cases use one-dimensional arrays over `techs` or `timesteps`, written as lists.
+    """
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def parsing_kwargs(cls, dummy_model_data, dummy_model_math):
+        attrs = eval_attrs.EvalAttrs(
+            input_data=dummy_model_data, equation_name="foo", math=dummy_model_math
+        )
+        return {"return_type": "array", "attrs": attrs}
+
+    @pytest.mark.parametrize("fixture", ["expression_sum", "where_any"])
+    def test_reduction_reads_all_reduced_members(
+        self, request, fixture, dummy_model_data
+    ):
+        """A sum needs every value it adds up."""
+        helper = request.getfixturevalue(fixture)
+        where = dummy_model_data.with_inf_as_bool  # nodes x techs
+        inner = helper.inner_where(where, over=dummy_model_data.techs)
+        assert inner.equals(where.any("techs"))
+
+    def test_reduce_carrier_dim_reads_carriers_of_needed_indexes(
+        self, expression_reduce_carrier_dim, dummy_model_data
+    ):
+        """A sum over carriers needs only the carriers the tech actually has."""
+        where = _over(dummy_model_data, "techs", [True, False, False, False])
+        inner = expression_reduce_carrier_dim.inner_where(where, "out")
+        expected = dummy_model_data.carrier_out & (dummy_model_data.techs == "foobar")
+        assert inner.equals(expected.transpose(*inner.dims))
+
+    @pytest.mark.parametrize(
+        ("needed", "shift", "expected"),
+        [
+            ([False, True, False, False], 1, [True, False, False, False]),
+            ([True, False, False, False], -1, [False, True, False, False]),
+            ([True, False, False, False], 1, [False, False, False, True]),  # wraps
+        ],
+    )
+    def test_roll_reads_shifted_index(
+        self, expression_roll, dummy_model_data, needed, shift, expected
+    ):
+        """A shifted value needs the value it was shifted from."""
+        inner = expression_roll.inner_where(
+            _over(dummy_model_data, "techs", needed), techs=shift
+        )
+        assert inner.equals(_over(dummy_model_data, "techs", expected))
+
+    @pytest.mark.parametrize(
+        ("needed", "expected"),
+        [
+            ([True, False, False, False], [True, True, False, False]),
+            ([False, True, False, False], [False, True, True, False]),
+            ([False, False, False, True], [False, False, False, True]),  # no wrap
+        ],
+    )
+    def test_sum_next_n_reads_window(
+        self, expression_sum_next_n, dummy_model_data, needed, expected
+    ):
+        """A sum over the next N steps needs those N steps, and none past the last step."""
+        inner = expression_sum_next_n.inner_where(
+            _over(dummy_model_data, "timesteps", needed), dummy_model_data.timesteps, 2
+        )
+        assert inner.equals(_over(dummy_model_data, "timesteps", expected))
+
+    @pytest.mark.parametrize(
+        ("needed", "expected"),
+        [
+            # lookup_techs: foobar -> foobar, foobaz -> NaN, barfoo -> foobaz, bazfoo -> NaN
+            ([True, True, True, True], [True, True, False, False]),
+            ([False, False, True, False], [False, True, False, False]),
+            ([False, True, False, True], [False, False, False, False]),
+        ],
+    )
+    def test_select_from_lookup_arrays_reads_looked_up_index(
+        self, expression_select_from_lookup_arrays, dummy_model_data, needed, expected
+    ):
+        """A looked-up value needs only the value it looks up."""
+        inner = expression_select_from_lookup_arrays.inner_where(
+            _over(dummy_model_data, "techs", needed),
+            techs=dummy_model_data.lookup_techs,
+        )
+        assert inner.equals(_over(dummy_model_data, "techs", expected))
+
+    def test_where_reads_own_index_where_condition(
+        self, expression_where, dummy_model_data
+    ):
+        """A filtered value is only needed where the filter is True."""
+        inner = expression_where.inner_where(
+            _over(dummy_model_data, "techs", [True, True, False, False]),
+            _over(dummy_model_data, "techs", [False, True, True, np.nan]),
+        )
+        assert inner.equals(
+            _over(dummy_model_data, "techs", [False, True, False, False])
+        )
+
+    def test_group_sum_reads_members_of_valid_groups(
+        self, expression_group_sum, dummy_model_data
+    ):
+        """A group total needs the values of all members of its group."""
+        groupby = _over(
+            dummy_model_data, "techs", ["group_1", np.nan, "group_1", "group_2"]
+        )
+        where = xr.DataArray([True, False], coords={"new_dim": ["group_1", "group_2"]})
+        inner = expression_group_sum.inner_where(where, groupby, where.new_dim)
+        assert inner.equals(
+            _over(dummy_model_data, "techs", [True, False, True, False])
+        )
+
+    def test_group_datetime_reads_timesteps_of_valid_groups(
+        self, expression_group_datetime, dummy_model_data
+    ):
+        """A total per hour needs only the timesteps in the hours that are needed."""
+        where = xr.DataArray([False, False, True, False], coords={"hour": [0, 1, 2, 3]})
+        inner = expression_group_datetime.inner_where(
+            where, dummy_model_data.timesteps, where.hour
+        )
+        assert inner.equals(
+            _over(dummy_model_data, "timesteps", [False, False, True, False])
+        )
+
+    @pytest.mark.parametrize(
+        "fixture", ["expression_map_dim", "expression_get_val_at_index"]
+    )
+    def test_own_index_only(self, request, fixture, dummy_model_data):
+        """A helper that does not move values needs exactly what its result needs."""
+        where = dummy_model_data.with_inf_as_bool
+        assert request.getfixturevalue(fixture).inner_where(where).equals(where)
