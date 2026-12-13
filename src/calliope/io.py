@@ -43,6 +43,8 @@ def read_netcdf(
         _deserialise(model_data.attrs)
         for var in model_data.data_vars.values():
             _deserialise(var.attrs)
+        for var in model_data.coords.values():
+            _deserialise(var.attrs)
         datasets[group] = model_data
     return datasets
 

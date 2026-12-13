@@ -20,6 +20,8 @@ They use a reference period of one hour, so they are tighter than `ramping_up` a
 They are applied only in timesteps longer than one hour.
 A new check warns if `flow_ramping` is used with timesteps shorter than one hour, as these constraints assume that the previous timestep is at least one hour long.
 
+|fixed| `calliope.read_netcdf` restores the attributes of coordinates, as it already does for data variables, instead of returning them in serialised form with `serialised_*` entries (#919).
+
 ### Internal changes
 
 |fixed| Improved HiGHS backend: faster shadow price extraction; batched variable and constraint construction, leading to model build times on a similar order as the Gurobi backend
