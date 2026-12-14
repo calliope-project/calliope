@@ -293,6 +293,19 @@ def _resolve_yaml_imports(
     return loaded_dict
 
 
+class _MultilineStrRepresenter(ruamel_yaml.representer.RoundTripRepresenter):
+    """Writes strings that span several lines as literal blocks, not quoted strings with escaped newlines."""
+
+    def represent_str(self, data: str) -> ruamel_yaml.nodes.ScalarNode:
+        """Represent a string, as a literal block if it contains a newline."""
+        if "\n" in data:
+            return self.represent_scalar("tag:yaml.org,2002:str", data, style="|")
+        return super().represent_str(data)
+
+
+_MultilineStrRepresenter.add_representer(str, _MultilineStrRepresenter.represent_str)
+
+
 def to_yaml(data: AttrDict | dict, path: None | str | Path = None) -> str:
     """Conversion to YAML.
 
@@ -302,6 +315,7 @@ def to_yaml(data: AttrDict | dict, path: None | str | Path = None) -> str:
     result = AttrDict(data).copy()
     # Prepare YAML parsing settings
     yaml_ = ruamel_yaml.YAML()
+    yaml_.Representer = _MultilineStrRepresenter
     yaml_.indent = YAML_INDENT
     yaml_.block_seq_indent = YAML_BLOCK_SEQUENCE_INDENT
     # Keep dictionary order
