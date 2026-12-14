@@ -699,6 +699,27 @@ class TestDataTableNodeDict:
 
         assert node_dict == CalliopeNodes()
 
+    def test_node_dict_nodes_only_table(self, table_obj):
+        """A data table indexed only over `nodes` registers those nodes without requiring local techs."""
+        df_dict = {
+            "latitude": {"foo1": 52.0, "foo2": 52.1},
+            "longitude": {"foo1": 4.3, "foo2": 4.4},
+        }
+        tech_dict = CalliopeTechs(bar1={"base_tech": "transmission"}, bar2={})
+        node_dict = table_obj(df_dict, rows="nodes").node_def(tech_dict)
+
+        assert node_dict == CalliopeNodes(foo1={"techs": {}}, foo2={"techs": {}})
+
+    def test_node_dict_active_node_only(self, table_obj):
+        """`active` defined over `nodes` is passed through to the node definition."""
+        df_dict = {"active": {"foo1": False, "foo2": True}}
+        tech_dict = CalliopeTechs(bar1={})
+        node_dict = table_obj(df_dict, rows="nodes").node_def(tech_dict)
+
+        assert node_dict == CalliopeNodes(
+            foo1={"active": False, "techs": {}}, foo2={"active": True, "techs": {}}
+        )
+
     def test_node_dict_skips_inactive_tech(self, table_obj):
         """Techs in the data table but missing from techs_incl_inheritance because of active=False should be skipped."""
         df_dict = {"available_area": {("foo1", "bar1"): 1, ("foo1", "bar2"): 2}}

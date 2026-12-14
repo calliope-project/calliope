@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 
+import calliope
 from calliope import exceptions, io
 from calliope.preprocess import (
     ModelDataBuilder,
@@ -403,6 +404,17 @@ class TestModelDataBuilder:
             set(node.techs.root.keys()) == {"test_link_a_b_heat", "test_link_a_b_elec"}
             for node in link_def.root.values()
         )
+
+    def test_links_to_node_format_skips_undefined_node(
+        self, debug_caplog, model_data_builder: ModelDataBuilder
+    ):
+        node_def = CalliopeNodes.model_validate(
+            {"a": {"techs": {"foo": {"base_tech": "supply"}}}}
+        )
+        link_def = model_data_builder._links_to_node_format(node_def)
+
+        assert not link_def.root
+        assert "not defined in model nodes" in debug_caplog.text
 
     @pytest.mark.parametrize("coord_name", ["foosteps", "barsteps"])
     def test_add_to_dataset_timeseries(
@@ -1390,6 +1402,134 @@ class TestBaseAttributesFromDataTables:
             ds.active.sel(techs="test_supply_elec").to_series().to_dict()
             == variant["expected"]
         )
+
+    @staticmethod
+    def _build_tx_node_table_model(
+        *,
+        nodes_table_first: bool = True,
+        retain_inactive: bool = False,
+        include_dangling: bool = True,
+        nodes_active: dict[str, bool] | None = None,
+    ):
+        node_cols: dict[str, dict] = {
+            "latitude": {"supply_node": 52.0, "tx_node": 52.01, "demand_node": 52.02},
+            "longitude": {"supply_node": 4.35, "tx_node": 4.36, "demand_node": 4.37},
+        }
+        if include_dangling:
+            node_cols["latitude"]["unused_node"] = 52.03
+            node_cols["longitude"]["unused_node"] = 4.38
+        if nodes_active is not None:
+            node_cols["active"] = nodes_active
+        nodes_base_info = pd.DataFrame(node_cols).rename_axis(index="nodes")
+
+        techs_at_nodes = pd.DataFrame(
+            {
+                "flow_cap_max": {("supply_node", "heat_supply"): 100.0},
+                "sink_use_equals": {("demand_node", "heat_demand"): 10.0},
+            }
+        )
+        techs_at_nodes.index = pd.MultiIndex.from_tuples(
+            techs_at_nodes.index, names=["nodes", "techs"]
+        )
+
+        link_rows = {
+            "base_tech": {"link1": "transmission", "link2": "transmission"},
+            "link_from": {"link1": "supply_node", "link2": "tx_node"},
+            "link_to": {"link1": "tx_node", "link2": "demand_node"},
+            "flow_cap_max": {"link1": 100.0, "link2": 100.0},
+        }
+        techs_cfg = {
+            "heat_supply": {"base_tech": "supply", "carrier_out": "heat"},
+            "heat_demand": {"base_tech": "demand", "carrier_in": "heat"},
+            "link1": {"carrier_in": "heat", "carrier_out": "heat"},
+            "link2": {"carrier_in": "heat", "carrier_out": "heat"},
+        }
+        if include_dangling:
+            link_rows["base_tech"]["dangling"] = "transmission"
+            link_rows["link_from"]["dangling"] = "supply_node"
+            link_rows["link_to"]["dangling"] = "ghost_node"
+            link_rows["flow_cap_max"]["dangling"] = 50.0
+            techs_cfg["dangling"] = {"carrier_in": "heat", "carrier_out": "heat"}
+        links = pd.DataFrame(link_rows).rename_axis(index="techs")
+
+        ts_df = pd.DataFrame(
+            {"demand_node": [10.0, 10.0]},
+            index=pd.to_datetime(["2020-01-01 00:00", "2020-01-01 01:00"]),
+        ).rename_axis(index="timesteps")
+
+        node_tbl = {"table": "nodes_base_info", "rows": "nodes", "columns": "inputs"}
+        tables_cfg: dict[str, dict] = (
+            {"nodes_base_info": node_tbl} if nodes_table_first else {}
+        )
+        tables_cfg["techs_at_nodes"] = {
+            "table": "techs_at_nodes",
+            "rows": ["nodes", "techs"],
+            "columns": "inputs",
+        }
+        tables_cfg["links"] = {"table": "links", "rows": "techs", "columns": "inputs"}
+        if not nodes_table_first:
+            tables_cfg["nodes_base_info"] = node_tbl
+        tables_cfg["demand_ts"] = {
+            "table": "ts_df",
+            "rows": "timesteps",
+            "columns": "nodes",
+            "add_dims": {"techs": "heat_demand", "inputs": "sink_use_equals"},
+        }
+        model_def = {
+            "config": {
+                "init": {
+                    "name": "tx_node_tables",
+                    "calliope_version": "0.7.0",
+                    "retain_inactive": retain_inactive,
+                }
+            },
+            "techs": techs_cfg,
+            "data_tables": tables_cfg,
+        }
+        return calliope.read_dict(
+            model_def,
+            data_table_dfs={
+                "nodes_base_info": nodes_base_info,
+                "techs_at_nodes": techs_at_nodes,
+                "links": links,
+                "ts_df": ts_df,
+            },
+        )
+
+    @pytest.mark.parametrize("nodes_table_first", [True, False])
+    @pytest.mark.parametrize("retain_inactive", [False, True])
+    def test_transmission_only_node_from_data_tables(
+        self, nodes_table_first: bool, retain_inactive: bool
+    ):
+        """Transmission-only nodes defined in a node data table work without dummy local techs (#859)."""
+        model = self._build_tx_node_table_model(
+            nodes_table_first=nodes_table_first, retain_inactive=retain_inactive
+        )
+        assert "tx_node" in model.inputs.nodes.values
+        assert model.inputs.active.sel(nodes="tx_node", techs="link1").item() is True
+        assert model.inputs.active.sel(nodes="tx_node", techs="link2").item() is True
+        assert model.inputs.distance.sel(techs="link1").item() > 0
+        assert model.inputs.distance.sel(techs="link2").item() > 0
+        if not retain_inactive:
+            assert set(model.inputs.nodes.values) == {
+                "supply_node",
+                "tx_node",
+                "demand_node",
+            }
+            assert "dangling" not in model.inputs.techs.values
+        else:
+            assert "unused_node" in model.inputs.nodes.values
+            assert "dangling" in model.inputs.techs.values
+            assert pd.isna(model.inputs.distance.sel(techs="dangling").item())
+
+    def test_node_deactivation_from_data_table_deactivates_links_with_coords(self):
+        """Deactivating a transmission node in a node data table deactivates its links and avoids KeyError in add_link_distances."""
+        model = self._build_tx_node_table_model(
+            include_dangling=False,
+            nodes_active={"supply_node": True, "tx_node": False, "demand_node": True},
+        )
+        assert set(model.inputs.nodes.values) == {"supply_node", "demand_node"}
+        assert set(model.inputs.techs.values) == {"heat_supply", "heat_demand"}
 
 
 class TestResample:

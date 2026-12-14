@@ -22,6 +22,8 @@ A new check warns if `flow_ramping` is used with timesteps shorter than one hour
 
 |fixed| `calliope.read_netcdf` restores the attributes of coordinates, as it already does for data variables, instead of returning them in serialised form with `serialised_*` entries (#919).
 
+|fixed| data tables indexed by `nodes` (without a `techs` dimension) now initialise node definitions and node-level `active` flags so transmission-only nodes defined via data tables are registered and node deactivation cleanly disables connected transmission links (#859).
+
 ### Internal changes
 
 |fixed| Improved HiGHS backend: faster shadow price extraction; batched variable and constraint construction, leading to model build times on a similar order as the Gurobi backend

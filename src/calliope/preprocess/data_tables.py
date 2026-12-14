@@ -116,9 +116,27 @@ class DataTable:
                 Technology definition dictionary which is a union of any YAML definition and the result of solving tech definition across all data tables.
                 Technologies should have their definition inheritance resolved.
         """
+        if "nodes" not in self.dataset.dims:
+            return CalliopeNodes()
+
+        node_init_params = self.PARAMS_TO_INITIALISE_YAML.intersection(
+            self._vars_with_dims({"nodes"})
+        )
+        node_init_data: dict[Hashable, dict] = {}
+        if node_init_params:
+            node_init_df = self.dataset[sorted(node_init_params)].to_dataframe()
+            node_init_data = {
+                idx: row.dropna().to_dict() for idx, row in node_init_df.iterrows()
+            }
+
+        node_tech_dict: dict[str, dict] = {
+            node: {**node_init_data.get(node, {}), "techs": {}}
+            for node in self.dataset.nodes.values
+        }
+
         node_tech_vars = self._vars_with_dims(NODE_TECH, exact=False)
         if not node_tech_vars:
-            return CalliopeNodes()
+            return CalliopeNodes.model_validate(node_tech_dict)
 
         node_tech_ds = self.dataset[node_tech_vars]
         other_dims = set(node_tech_ds.dims) - set(NODE_TECH)
@@ -155,9 +173,6 @@ class DataTable:
             )
             init_data = {idx: row.dropna().to_dict() for idx, row in init_df.iterrows()}
 
-        node_tech_dict: dict[str, dict] = {
-            node: {"techs": {}} for node in self.dataset.nodes.values
-        }
         for node, tech in defined_node_techs:
             node_tech_dict[node]["techs"][tech] = init_data.get((node, tech), {})
         node_tech_def = CalliopeNodes.model_validate(node_tech_dict)
