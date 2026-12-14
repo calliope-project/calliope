@@ -86,6 +86,8 @@ class DimensionData(CalliopeBaseModel):
     model_config = {"title": "Generic dimension data", "extra": "allow"}
 
     active: bool = True
+    name: str | None = None
+    """Human-readable name used when reporting or visualising this item."""
     __pydantic_extra__: dict[
         AttrStr, IndexedTechNodeParam | DataValue | NonEmptyList[DataValue]
     ]

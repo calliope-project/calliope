@@ -166,6 +166,27 @@ class TestModelDataBuilder:
             "longitude",
         }
 
+    def test_technology_name_is_a_schema_field(
+        self, model_data_builder: ModelDataBuilder
+    ):
+        """Technology names are validated as metadata rather than extra math inputs."""
+        technology = model_data_builder.model_definition.techs["test_supply_elec"]
+
+        assert "name" in type(technology).model_fields
+        assert technology.name == "Supply tech"
+
+    def test_build_preserves_technology_names_without_unknown_input_log(
+        self, debug_caplog, model_data_builder: ModelDataBuilder
+    ):
+        """Names remain in model inputs without being reported as math inputs."""
+        model_data_builder.build()
+
+        assert (
+            model_data_builder.dataset["name"].sel(techs="test_supply_elec").item()
+            == "Supply tech"
+        )
+        assert "input data `name` not defined in model math" not in debug_caplog.text
+
     def test_get_relevant_node_refs_ts_data(self, model_data_builder: ModelDataBuilder):
         techs_def = CalliopeTechs.model_validate(
             {
@@ -437,6 +458,33 @@ class TestModelDataBuilder:
         # make sure nothing has changed in the array
         assert "non_ts_data" in model_data_builder.dataset
         assert model_data_builder.dataset["non_ts_data"].equals(simple_da)
+
+    @pytest.mark.parametrize("metadata_name", ["name", "color"])
+    def test_update_metadata_dtypes_without_unknown_input_log(
+        self, debug_caplog, model_data_builder: ModelDataBuilder, metadata_name
+    ):
+        """Presentation metadata is not a model-math input."""
+        metadata = xr.Dataset({metadata_name: xr.DataArray("presentation metadata")})
+
+        updated_ds = model_data_builder._update_dtypes(metadata, "foo")
+
+        assert updated_ds[metadata_name].item() == "presentation metadata"
+        assert f"input data `{metadata_name}` not defined in model math" not in (
+            debug_caplog.text
+        )
+
+    def test_update_dtypes_still_logs_unknown_inputs(
+        self, debug_caplog, model_data_builder: ModelDataBuilder
+    ):
+        """Unrecognized input data remains visible to model authors."""
+        unknown_input = xr.Dataset({"unknown_input": xr.DataArray([1, 2])})
+
+        model_data_builder._update_dtypes(unknown_input, "foo")
+
+        assert (
+            "foo | input data `unknown_input` not defined in model math"
+            in debug_caplog.text
+        )
 
     @pytest.mark.parametrize(
         "data", [[1.0, 2.0], ["1.0", "2.0"], [1, "2.0"], ["1", 2.0]]

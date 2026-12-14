@@ -63,10 +63,11 @@ class ModelDTypeUpdater(ABC):
                     var_name, subset=["lookups", "parameters", "dimensions"]
                 )
             except KeyError:
-                LOGGER.info(
-                    f"{prefix}input data `{var_name}` not defined in model math; "
-                    "it will not be available in the optimisation problem."
-                )
+                if var_name not in {"name", "color"}:
+                    LOGGER.info(
+                        f"{prefix}input data `{var_name}` not defined in model math; "
+                        "it will not be available in the optimisation problem."
+                    )
                 continue
 
             dtype_str = math_def.dtype  # type: ignore
@@ -352,7 +353,10 @@ class ModelDataBuilder(ModelDTypeUpdater):
         input_data_ds = xr.Dataset()
         for idx_name, idx_inputs in definition.root.items():
             input_data_das: list[xr.DataArray] = []
-            for name, input_data in idx_inputs.model_dump(exclude=exclude).items():
+            input_defs = idx_inputs.model_dump(exclude=exclude)
+            if idx_inputs.name is None:
+                input_defs.pop("name", None)
+            for name, input_data in input_defs.items():
                 validated_data = self._prepare_input_data(name, input_data)
                 validated_data = validated_data.update(
                     {

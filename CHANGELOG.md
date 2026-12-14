@@ -24,6 +24,8 @@ A new check warns if `flow_ramping` is used with timesteps shorter than one hour
 
 ### Internal changes
 
+|fixed| Model initialisation no longer logs technology/node `name` or presentation `color` metadata as undefined model math inputs (#921).
+
 |fixed| Improved HiGHS backend: faster shadow price extraction; batched variable and constraint construction, leading to model build times on a similar order as the Gurobi backend
 
 |fixed| `repr()` of a model that has not been built no longer raises an `AttributeError` (#918).
