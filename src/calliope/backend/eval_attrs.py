@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 import xarray as xr
@@ -27,7 +27,7 @@ class EvalAttrs:
     equation_name: str = ""
     """Name of the equation being evaluated."""
 
-    helper_functions: dict[str, Callable] = field(default_factory=dict)
+    helper_functions: Mapping[str, Callable] = field(default_factory=dict)
     """Helper functions available for evaluations."""
 
     input_data: xr.Dataset = field(default_factory=xr.Dataset)

@@ -175,7 +175,7 @@ def eval_kwargs(dummy_pyomo_backend_model, dummy_build_config, dummy_model_math)
         input_data=dummy_pyomo_backend_model.inputs,
         backend_data=dummy_pyomo_backend_model._dataset,
         math=dummy_model_math,
-        helper_functions=helper_functions._registry["where"],
+        helper_functions=helper_functions.helpers_for("where"),
         equation_name="foo",
         build_config=dummy_build_config,
     )

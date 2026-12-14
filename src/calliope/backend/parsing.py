@@ -237,7 +237,7 @@ class ParsedBackendEquation:
         """
         eval_attrs_ = {
             "equation_name": self.name,
-            "helper_functions": helper_functions._registry["where"],
+            "helper_functions": helper_functions.helpers_for("where"),
             "input_data": input_data,
             "backend_data": backend_data,
             "math": math,
@@ -340,7 +340,7 @@ class ParsedBackendEquation:
             "backend_data": backend_data,
             "math": math,
             "where_array": where,
-            "helper_functions": helper_functions._registry["expression"],
+            "helper_functions": helper_functions.helpers_for("expression"),
         }
         if references is not None:
             eval_attrs_["references"] = references
@@ -445,7 +445,7 @@ class ParsedBackendComponent(ParsedBackendEquation):
         self.where: list[pp.ParseResults] = []
         self.equations: list[ParsedBackendEquation] = []
         self.equation_expression_parser: Callable = self.PARSERS.get(
-            group, lambda x: None
+            group, lambda *args, **kwargs: None
         )
 
         # capture errors to dump after processing,
@@ -508,7 +508,7 @@ class ParsedBackendComponent(ParsedBackendEquation):
         """
         equations = self.generate_expression_list(
             expression_parser=self.equation_expression_parser(
-                self._expression_components
+                self._expression_components, self._where_parser()
             ),
             expression_list=self._unparsed.equations,
             expression_group="equations",
@@ -518,7 +518,7 @@ class ParsedBackendComponent(ParsedBackendEquation):
         sub_expression_dict = {
             c_name: self.generate_expression_list(
                 expression_parser=expression_parser.generate_sub_expression_parser(
-                    self._expression_components
+                    self._expression_components, self._where_parser()
                 ),
                 expression_list=c_list,
                 expression_group="sub_expressions",
@@ -574,7 +574,7 @@ class ParsedBackendComponent(ParsedBackendEquation):
         """
         try:
             parsed = parser.parse_string(parse_string, parse_all=True)
-        except pp.ParseException as excinfo:
+        except pp.ParseBaseException as excinfo:
             parsed = pp.ParseResults([])
             self._is_valid = False
             pointer = f"{self.get_parsing_position()} (line {excinfo.lineno}, char {excinfo.col}): "
@@ -599,9 +599,12 @@ class ParsedBackendComponent(ParsedBackendEquation):
             pp.ParseResults: Parsed string. If any parsing errors are caught,
                 they will be logged to `self._errors` to raise later.
         """
-        parser = where_parser.generate_where_string_parser(**self._where_components)
         self._tracker["expr_or_where"] = "where"
-        return self._parse_string(parser, where_string)
+        return self._parse_string(self._where_parser(), where_string)
+
+    def _where_parser(self) -> pp.ParserElement:
+        """Parser for `where` strings."""
+        return where_parser.generate_where_string_parser(**self._where_components)
 
     def generate_expression_list(
         self,
