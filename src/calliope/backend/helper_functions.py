@@ -10,6 +10,7 @@ import functools
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any, Literal, overload
 
 import numpy as np
@@ -23,6 +24,13 @@ from calliope.util import DTYPE_OPTIONS
 _registry: dict[
     Literal["where", "expression"], dict[str, type["ParsingHelperFunction"]]
 ] = {"where": {}, "expression": {}}
+
+
+def helpers_for(
+    string_type: Literal["where", "expression"],
+) -> Mapping[str, type["ParsingHelperFunction"]]:
+    """Read-only helper functions proxy."""
+    return MappingProxyType(_registry[string_type])
 
 
 def _as_bool(array: xr.DataArray) -> xr.DataArray:
@@ -609,7 +617,7 @@ class Where(ParsingHelperFunction):
     ALLOWED_IN = ["expression"]
 
     def as_math_string(self, array: str, condition: str) -> str:  # noqa: D102, override
-        return rf"({array} \text{{if }} {condition} == True)"
+        return rf"({array} \text{{ if }} ({condition}))"
 
     def inner_where(  # noqa: D102, override
         self, where: xr.DataArray, condition: xr.DataArray
@@ -623,7 +631,7 @@ class Where(ParsingHelperFunction):
         Args:
             array (xr.DataArray): Math component array.
             condition (xr.DataArray):
-                Boolean where array.
+                Boolean where array, or a `where` string in quotes (e.g., `"base_tech==supply"`).
                 If not `bool` type, NaNs and 0 will be assumed as False and all other values will be assumed as True.
 
         Returns:

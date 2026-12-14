@@ -495,6 +495,21 @@ class TestLatexBackendModel:
         doc = temp_dummy_latex_backend_model.generate_math_doc(format=format)
         assert doc == expected
 
+    def test_where_string_in_expression(self, temp_dummy_latex_backend_model):
+        """A quoted `where` string in an expression is shown as its condition."""
+        temp_dummy_latex_backend_model._load_inputs()
+        temp_dummy_latex_backend_model.add_global_expression(
+            "expr",
+            {"equations": [{"expression": 'where(with_inf, "with_inf_as_bool")'}]},
+        )
+        math_string = temp_dummy_latex_backend_model.math_strings["global_expressions"][
+            "expr"
+        ]
+        assert (
+            r"(\textit{with_inf}_\text{node,tech} \text{ if } "
+            r"(\exists (\textit{with_inf_as_bool}_\text{node,tech})))"
+        ) in math_string
+
     def test_generate_math_doc_no_params(self, temp_dummy_latex_backend_model):
         temp_dummy_latex_backend_model.add_global_expression(
             "expr",

@@ -31,6 +31,9 @@ sum_of_where:
   expressions:
     - flow_cap <= sum(where(flow_cap, is_storage), over=techs) * 0.5
     - flow_cap <= sum(where(flow_cap * 0.5, is_storage), over=techs)
+    # The condition can also be any `where` string, in double or single quotes.
+    - flow_cap <= sum(where(flow_cap * 0.5, "base_tech==storage"), over=techs)
+    - flow_cap <= sum(where(flow_cap, 'base_tech==storage'), over=techs) * 0.5
   lp_file: helper_sum_of_where.lp
 
 # A parameter indexed over the summed dimension is read at the summed tech inside the sum,

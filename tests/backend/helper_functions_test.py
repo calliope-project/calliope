@@ -11,12 +11,12 @@ from ..common.util import check_error_or_warning
 
 @pytest.fixture(scope="module")
 def expression():
-    return helper_functions._registry["expression"]
+    return helper_functions.helpers_for("expression")
 
 
 @pytest.fixture(scope="module")
 def where():
-    return helper_functions._registry["where"]
+    return helper_functions.helpers_for("where")
 
 
 @pytest.fixture(scope="class")
@@ -130,7 +130,7 @@ class TestAsArray:
             def __call__(self):
                 return None
 
-        assert all(func_name in helper_functions._registry[i] for i in string_types)
+        assert all(func_name in helper_functions.helpers_for(i) for i in string_types)
 
     @pytest.mark.parametrize("arr", ["with_inf", "no_dims", "timesteps"])
     def test_any_not_bool(self, dummy_model_data: xr.Dataset, where_any, arr):
@@ -524,7 +524,7 @@ class TestAsMathString:
 
     def test_expression_where_no_dims(self, expression_where):
         expression_where_string = expression_where(r"\text{foo}", r"\text{bar}")
-        assert expression_where_string == r"(\text{foo} \text{if } \text{bar} == True)"
+        assert expression_where_string == r"(\text{foo} \text{ if } (\text{bar}))"
 
     def test_expression_where_with_dims(self, expression_where):
         expression_where_string = expression_where(
@@ -532,7 +532,7 @@ class TestAsMathString:
         )
         assert (
             expression_where_string
-            == r"(\textbf{foo}_\text{techs} \text{if } \textit{bar}_\text{nodes} == True)"
+            == r"(\textbf{foo}_\text{techs} \text{ if } (\textit{bar}_\text{nodes}))"
         )
 
     def test_expression_group_sum_onedim(self, expression_group_sum):

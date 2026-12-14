@@ -178,7 +178,7 @@ def helper_function_one_parser_in_args(identifier, request):
 @pytest.fixture
 def eval_kwargs(dummy_pyomo_backend_model):
     attrs = eval_attrs.EvalAttrs(
-        helper_functions=helper_functions._registry["expression"],
+        helper_functions=helper_functions.helpers_for("expression"),
         equation_name="foobar",
         backend_data=dummy_pyomo_backend_model._dataset,
         math=dummy_pyomo_backend_model.math,
@@ -913,7 +913,7 @@ class TestAsMathString:
     @pytest.fixture
     def latex_eval_kwargs(self, dummy_latex_backend_model):
         attrs = eval_attrs.EvalAttrs(
-            helper_functions=helper_functions._registry["expression"],
+            helper_functions=helper_functions.helpers_for("expression"),
             equation_name="foobar",
             backend_data=dummy_latex_backend_model._dataset,
             math=dummy_latex_backend_model.math,

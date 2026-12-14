@@ -759,6 +759,83 @@ where (line 1, char 2): 1[]
         assert check_error_or_warning(component_obj._errors, expected_err_string)
 
 
+class TestWhereStringInExpression:
+    """A `where` string in quotes can be the condition of `where` inside an expression."""
+
+    @pytest.fixture
+    def parser(self, expression_components, where_components):
+        return expression_parser.generate_arithmetic_parser(
+            expression_components,
+            where_parser.generate_where_string_parser(**where_components),
+        )
+
+    @pytest.fixture
+    def eval_attrs(self, dummy_pyomo_backend_model):
+        return eval_attrs.EvalAttrs(
+            equation_name="foo",
+            helper_functions=calliope.backend.helper_functions.helpers_for(
+                "expression"
+            ),
+            input_data=dummy_pyomo_backend_model.inputs,
+            backend_data=dummy_pyomo_backend_model._dataset,
+            math=dummy_pyomo_backend_model.math,
+            build_config=dummy_pyomo_backend_model.config,
+        )
+
+    @pytest.mark.parametrize(
+        "parse_string",
+        [
+            'where(foo, "with_inf_as_bool")',
+            "where(foo, 'with_inf_as_bool')",
+            'where(foo + 1, "NOT with_inf_as_bool OR techs==foobar AND all_true")',
+            'sum(where(foo, "with_inf_as_bool"), over=techs)',
+        ],
+    )
+    def test_accepted_as_where_condition(self, component_obj, parser, parse_string):
+        """A quoted `where` string is accepted as the condition of `where`."""
+        component_obj._parse_string(parser, parse_string)
+        assert not component_obj._errors
+
+    @pytest.mark.parametrize(
+        "parse_string",
+        [
+            '"with_inf_as_bool"',
+            'foo + "with_inf_as_bool"',
+            'where("with_inf_as_bool", foo)',
+            'sum(foo, over="techs")',
+            'dummy_func_1("with_inf_as_bool")',
+        ],
+    )
+    def test_rejected_elsewhere(self, component_obj, parser, parse_string):
+        """A quoted string anywhere else is a parsing error."""
+        parsed = component_obj._parse_string(parser, parse_string)
+        assert len(parsed) == 0
+        assert check_error_or_warning(component_obj._errors, parse_string)
+
+    def test_error_points_inside_quotes(self, parser):
+        """A mistake in a quoted condition is reported where parsing stopped inside the quotes."""
+        parse_string = 'where(foo, "with_inf_as_bool AND")'
+        with pytest.raises(pp.ParseFatalException) as excinfo:
+            parser.parse_string(parse_string, parse_all=True)
+        # Parsing stops after the last valid part of the condition, before " AND".
+        assert excinfo.value.loc == parse_string.index(" AND")
+
+    def test_same_as_lookup(self, parser, eval_attrs):
+        """A quoted `where` string gives the same result as the lookup it names."""
+        quoted = parser.parse_string('where(with_inf, "with_inf_as_bool")')[0]
+        unquoted = parser.parse_string("where(with_inf, with_inf_as_bool)")[0]
+        assert quoted.eval("array", eval_attrs).equals(
+            unquoted.eval("array", eval_attrs)
+        )
+
+    def test_references_recorded(self, parser, eval_attrs):
+        """Inputs named in a quoted `where` string are recorded as references."""
+        parser.parse_string('where(with_inf, "with_inf_as_bool")')[0].eval(
+            "array", eval_attrs
+        )
+        assert "with_inf_as_bool" in eval_attrs.references
+
+
 class TestParsedBackendEquation:
     @pytest.mark.parametrize(
         "parse_string",
