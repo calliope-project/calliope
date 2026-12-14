@@ -243,6 +243,17 @@ class ModelDataBuilder(ModelDTypeUpdater):
 
         node_ds = self._definition_to_ds(active_node_def, {"techs"})
         node_tech_ds["active"] = node_tech_ds["active"] * node_ds["active"]
+        if (
+            "base_tech" in node_tech_ds
+            and (node_tech_ds["base_tech"] == "transmission").any()
+        ):
+            is_transmission = node_tech_ds["base_tech"] == "transmission"
+            hanging_links = is_transmission & (
+                node_tech_ds["active"].fillna(False).sum("nodes") < 2
+            )
+            node_tech_ds["active"] = node_tech_ds["active"].where(
+                ~(hanging_links & node_tech_ds["active"].notnull()), False
+            )
         ds = xr.merge(
             [node_tech_ds, node_ds.drop_vars(["active"])],
             join="outer",
@@ -485,6 +496,15 @@ class ModelDataBuilder(ModelDTypeUpdater):
             if not isinstance(link_data, CalliopeTransmissionTech):
                 continue
             node_from, node_to = link_data.link_from, link_data.link_to
+            if (
+                node_from not in active_node_def.root
+                or node_to not in active_node_def.root
+            ):
+                LOGGER.debug(
+                    f"links | Skipping `{link_name}` because one or both endpoints "
+                    f"(`{node_from}`, `{node_to}`) are not defined in model nodes."
+                )
+                continue
 
             link_tech_def = link_tech_def.update(
                 {
@@ -675,12 +695,17 @@ class ModelDataCleaner(ModelDTypeUpdater):
             and (self.dataset.base_tech == "transmission").any()
         ):
             distances = {}
+            defined_nodes = set(self.dataset.nodes.values)
             for tech in self.dataset.techs:
                 if self.dataset.base_tech.sel(techs=tech).item() != "transmission":
                     continue
                 node_from = self.dataset.link_from.sel(techs=tech).item()
                 node_to = self.dataset.link_to.sel(techs=tech).item()
+                if node_from not in defined_nodes or node_to not in defined_nodes:
+                    continue
                 distances[tech.item()] = self._get_distance(node_from, node_to)
+            if not distances:
+                return None
             distance_array = pd.Series(distances).rename_axis(index="techs").to_xarray()
             if self.config.distance_unit == "km":
                 distance_array = distance_array / 1000
