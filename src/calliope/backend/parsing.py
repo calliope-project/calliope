@@ -459,6 +459,11 @@ class ParsedBackendComponent(ParsedBackendEquation):
         # Add objects that are used by shared functions
         self.sets: list[str] = unparsed_data.foreach
 
+    @functools.cached_property
+    def _where_parser(self) -> pp.ParserElement:
+        """Build the where grammar once for this component."""
+        return where_parser.generate_where_string_parser(**self._where_components)
+
     def get_parsing_position(self):
         """Create "." separated list from tracked strings."""
         return ".".join(
@@ -599,9 +604,8 @@ class ParsedBackendComponent(ParsedBackendEquation):
             pp.ParseResults: Parsed string. If any parsing errors are caught,
                 they will be logged to `self._errors` to raise later.
         """
-        parser = where_parser.generate_where_string_parser(**self._where_components)
         self._tracker["expr_or_where"] = "where"
-        return self._parse_string(parser, where_string)
+        return self._parse_string(self._where_parser, where_string)
 
     def generate_expression_list(
         self,
