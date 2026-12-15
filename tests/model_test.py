@@ -134,6 +134,20 @@ class TestModelInit:
         assert model.inputs == model.results
         assert model.is_solved
 
+    def test_repr_before_build(self):
+        """Check that `repr` works on a model that has not been built."""
+        model = build_model({}, "simple_supply,two_hours,investment_costs")
+        assert not model.is_built
+        text = repr(model)
+        assert text.startswith("Model(")
+        assert "built=False" in text
+
+    def test_repr_after_build(self):
+        """Check that `repr` works on a built model."""
+        model = build_model({}, "simple_supply,two_hours,investment_costs")
+        model.build()
+        assert "built=True" in repr(model)
+
 
 class TestModelBuild:
     def test_add_math_dict_with_mode_math(self):

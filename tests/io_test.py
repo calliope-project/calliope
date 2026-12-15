@@ -1,4 +1,4 @@
-import os
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
@@ -14,115 +14,116 @@ from calliope.attrdict import AttrDict
 from .common.util import build_test_model as build_model
 from .common.util import check_error_or_warning
 
+# Attributes that need (de)serialising to survive a netCDF round trip.
+VAR_ATTRS = {
+    "bool_a": True,
+    "bool_b": False,
+    "none": None,
+    "dict": {"foo": {"a": 1}},
+    "attrdict": calliope.AttrDict({"foo": {"a": 1}}),
+    "set": set(["foo", "bar"]),
+    "set_1_item": set(["foo"]),
+    "list": ["foo", "bar"],
+    "list_1_item": ["foo"],
+}
+# Same keys and types as VAR_ATTRS but different values, so that attrs ending up on
+# the wrong object are detected. `None` is the only value that cannot differ.
+COORD_ATTRS = {
+    "bool_a": False,
+    "bool_b": True,
+    "none": None,
+    "dict": {"bar": {"b": 2}},
+    "attrdict": calliope.AttrDict({"bar": {"b": 2}}),
+    "set": set(["baz", "qux"]),
+    "set_1_item": set(["baz"]),
+    "list": ["baz", "qux"],
+    "list_1_item": ["baz"],
+}
+# Placement: (dataset, array name or None for the dataset itself, attrs to add)
+ATTR_TARGETS = [
+    ("inputs", None, VAR_ATTRS),
+    ("inputs", "source_use_max", VAR_ATTRS),
+    ("results", "flow_cap", VAR_ATTRS),
+    ("inputs", "techs", COORD_ATTRS),
+    ("results", "nodes", COORD_ATTRS),
+]
+
 
 class TestIO:
     @pytest.fixture(scope="module")
-    def vars_to_add_attrs(self) -> dict:
-        return {"inputs": "source_use_max", "results": "flow_cap"}
-
-    @pytest.fixture(scope="module")
-    def model(self, vars_to_add_attrs):
+    def model(self):
+        "Solved model plus dummy attrs for testing."
         model = calliope.examples.national_scale()
-        attrs = {
-            "foo_true": True,
-            "foo_false": False,
-            "foo_none": None,
-            "foo_dict": {"foo": {"a": 1}},
-            "foo_attrdict": calliope.AttrDict({"foo": {"a": 1}}),
-            "foo_set": set(["foo", "bar"]),
-            "foo_set_1_item": set(["foo"]),
-            "foo_list": ["foo", "bar"],
-            "foo_list_1_item": ["foo"],
-        }
         model.build()
         model.solve()
-
-        model.inputs.attrs = attrs
-
-        for ds, var in vars_to_add_attrs.items():
-            getattr(model, ds)[var] = getattr(model, ds)[var].assign_attrs(**attrs)
-
+        for ds, name, attrs in ATTR_TARGETS:
+            dataset = getattr(model, ds)
+            if name is None:
+                dataset.attrs = deepcopy(attrs)
+            else:
+                target = dataset.coords if name in dataset.coords else dataset
+                target[name] = dataset[name].assign_attrs(**deepcopy(attrs))
         return model
 
-    @pytest.fixture(scope="class")
-    @classmethod
-    def model_file(cls, tmpdir_factory, model):
-        out_path = tmpdir_factory.mktemp("data").join("model.nc")
+    @pytest.fixture(scope="module")
+    def model_file(self, tmp_path_factory, model):
+        out_path = tmp_path_factory.mktemp("data") / "model.nc"
         model.to_netcdf(out_path)
         return out_path
 
-    @pytest.fixture(scope="class")
-    @classmethod
-    def model_from_file(cls, model_file):
+    @pytest.fixture(scope="module")
+    def model_from_file(self, model_file):
         return calliope.read_netcdf(model_file)
 
-    @pytest.fixture(scope="class")
-    @classmethod
-    def model_from_file_no_processing(cls, model_file):
-        return xr.open_dataset(model_file, group="inputs")
-
-    @pytest.fixture(scope="class")
-    @classmethod
-    def model_csv_dir(cls, tmpdir_factory, model):
-        parent_path = tmpdir_factory.mktemp("data")
-        out_path = parent_path / "csvs"
+    @pytest.fixture(scope="module")
+    def model_csv_dir(self, tmp_path_factory, model):
+        out_path = tmp_path_factory.mktemp("data") / "csvs"
         model.to_csv(out_path)
         return out_path
 
-    def test_save_netcdf(self, model_file):
-        assert os.path.isfile(model_file)
-
-    @pytest.mark.parametrize(
-        ("attr", "expected_type", "expected_val"),
-        [
-            ("foo_true", bool, True),
-            ("foo_false", bool, False),
-            ("foo_none", type(None), None),
-            ("foo_dict", dict, {"foo": {"a": 1}}),
-            ("foo_attrdict", calliope.AttrDict, calliope.AttrDict({"foo": {"a": 1}})),
-            ("foo_set", set, set(["foo", "bar"])),
-            ("foo_set_1_item", set, set(["foo"])),
-            ("foo_list", list, ["foo", "bar"]),
-            ("foo_list_1_item", list, ["foo"]),
-        ],
-    )
+    # model_file ensures the in-memory model has also gone through `to_netcdf`
     @pytest.mark.parametrize("model_name", ["model", "model_from_file"])
-    def test_serialised_attrs(
-        self, request, attr, expected_type, expected_val, model_name, vars_to_add_attrs
+    @pytest.mark.parametrize(
+        ("ds", "name", "expected"),
+        ATTR_TARGETS,
+        ids=[f"{ds}-{name or 'dataset'}" for ds, name, _ in ATTR_TARGETS],
+    )
+    def test_attrs_round_trip(
+        self, request, model_file, model_name, ds, name, expected
     ):
-        model = request.getfixturevalue(model_name)
-        var_attrs = [
-            getattr(model, ds)[var].attrs for ds, var in vars_to_add_attrs.items()
-        ]
-        for attrs in [model.inputs.attrs, *var_attrs]:
-            assert isinstance(attrs[attr], expected_type)
-            if expected_val is None:
-                assert attrs[attr] is None
-            else:
-                assert attrs[attr] == expected_val
+        """Attrs keep their values and types after saving (in memory) and reloading (from file)."""
+        dataset = getattr(request.getfixturevalue(model_name), ds)
+        attrs = dataset.attrs if name is None else dataset[name].attrs
+        # Arrays can also carry calliope's own attrs (e.g. `obj_type`), so compare only ours.
+        assert {k: attrs.get(k, "MISSING") for k in expected} == expected
+        for attr, expected_val in expected.items():
+            assert isinstance(attrs[attr], type(expected_val))
 
     @pytest.mark.parametrize(
         ("serialisation_list_name", "list_elements"),
         [
-            ("serialised_bools", ["foo_true", "foo_false"]),
-            ("serialised_nones", ["foo_none"]),
-            ("serialised_dicts", ["foo_dict", "foo_attrdict"]),
-            ("serialised_sets", ["foo_set", "foo_set_1_item"]),
-            ("serialised_single_element_list", ["foo_list_1_item", "foo_set_1_item"]),
+            ("serialised_bools", ["bool_a", "bool_b"]),
+            ("serialised_nones", ["none"]),
+            ("serialised_dicts", ["dict", "attrdict"]),
+            ("serialised_sets", ["set", "set_1_item"]),
+            ("serialised_single_element_list", ["list_1_item", "set_1_item"]),
         ],
     )
     def test_serialisation_lists(
-        self, model_from_file_no_processing, serialisation_list_name, list_elements
+        self, model_file, serialisation_list_name, list_elements
     ):
-        serialisation_list = calliope.io._pop_serialised_list(
-            model_from_file_no_processing.attrs, serialisation_list_name
-        )
+        """Saved files list which attrs need converting back to their original type."""
+        with xr.open_dataset(model_file, group="inputs") as raw_inputs:
+            serialisation_list = calliope.io._pop_serialised_list(
+                raw_inputs.attrs, serialisation_list_name
+            )
         assert not set(serialisation_list).symmetric_difference(list_elements)
 
     @pytest.mark.parametrize(
         "attrs", [{"foo": [1]}, {"foo": [None]}, {"foo": [1, "bar"]}, {"foo": set([1])}]
     )
     def test_non_strings_in_serialised_lists(self, attrs):
+        """Sequences of non-string values cannot be serialised."""
         with pytest.raises(TypeError) as excinfo:
             calliope.io._serialise(attrs)
         assert check_error_or_warning(
@@ -130,40 +131,41 @@ class TestIO:
             f"Cannot serialise a sequence of values stored in a model attribute unless all values are strings, found: {attrs['foo']}",
         )
 
-    def test_save_csv_dir_mustnt_exist(self, tmp_path, model):
-        with pytest.raises(FileExistsError):
-            model.to_csv(tmp_path)
+    def test_config_reload(self, model_from_file, model):
+        """The model config is unchanged after reloading from file."""
+        assert model_from_file.config.model_dump() == model.config.model_dump()
 
-    def test_save_csv_dir_can_exist_if_overwrite_true(
-        self, model: calliope.Model, model_csv_dir
-    ):
+    def test_save_read_solve_save_netcdf(self, tmp_path, model_file):
+        """A reloaded model can be rebuilt, re-solved and saved again."""
+        model_from_disk = calliope.read_netcdf(model_file)
+        # Simulate a re-run via the backend
+        model_from_disk.build()
+        model_from_disk.solve(force=True)
+
+        out_path = tmp_path / "model.nc"
+        model_from_disk.to_netcdf(out_path)
+        assert out_path.is_file()
+
+    def test_save_csv(self, model, model_csv_dir):
+        """Every input array is saved to its own CSV file."""
+        expected = {f"inputs_{name}.csv" for name in model.inputs.data_vars}
+        assert not expected.difference(p.name for p in model_csv_dir.iterdir())
+
+    def test_save_csv_existing_dir(self, model, model_csv_dir):
+        """Saving to an existing CSV directory needs `allow_overwrite`."""
+        with pytest.raises(FileExistsError):
+            model.to_csv(model_csv_dir)
         model.to_csv(model_csv_dir, allow_overwrite=True)
 
-    @pytest.mark.parametrize(
-        "file_name",
-        sorted(
-            [
-                f"inputs_{i}.csv"
-                for i in calliope.examples.national_scale().inputs.data_vars.keys()
-            ]
-        ),
-    )
-    def test_save_csv(self, model_csv_dir, file_name):
-        assert os.path.isfile(os.path.join(model_csv_dir, file_name))
-
-    def test_csv_contents(self, model_csv_dir):
-        with open(
-            os.path.join(model_csv_dir, "inputs_flow_cap_max_systemwide.csv")
-        ) as f:
-            assert "demand_power" not in f.read()
-
-    def test_save_csv_no_dropna(self, tmp_path, model):
-        tmpdir = tmp_path / "csvs"
-        model.to_csv(tmpdir, dropna=False)
-        output_file = tmpdir / "inputs_flow_cap_max_systemwide.csv"
-        assert "demand_power" in output_file.read_text()
+    @pytest.mark.parametrize("dropna", [True, False])
+    def test_save_csv_dropna(self, tmp_path, model, dropna):
+        """NaN values are dropped from CSV files only if `dropna` is True."""
+        model.to_csv(tmp_path / "csvs", dropna=dropna)
+        output_file = tmp_path / "csvs" / "inputs_flow_cap_max_systemwide.csv"
+        assert ("demand_power" in output_file.read_text()) is not dropna
 
     def test_save_csv_not_optimal(self, tmp_path):
+        """Saving CSVs of a non-optimal solution warns that only inputs are saved."""
         model = build_model({"techs.test_supply_elec.flow_cap_max": 1}, "simple_supply")
         model.build()
         with pytest.warns(
@@ -171,44 +173,24 @@ class TestIO:
         ):
             model.solve(force=True)
 
-        out_path = tmp_path / "out_dir"
         with pytest.warns(exceptions.ModelWarning):
-            model.to_csv(out_path, dropna=False)
-
-    def test_config_reload(self, model_from_file, model):
-        assert model_from_file.config.model_dump() == model.config.model_dump()
-
-    @pytest.mark.parametrize("attr", ["results", "inputs"])
-    def test_filtered_dataset_as_property(self, model_from_file, attr):
-        assert hasattr(model_from_file, attr)
-
-    def test_save_read_solve_save_netcdf(self, tmp_path, model):
-        out_path = tmp_path / "model.nc"
-        model.to_netcdf(out_path)
-        model_from_disk = calliope.read_netcdf(out_path)
-
-        # Simulate a re-run via the backend
-        model_from_disk.build()
-        model_from_disk.solve(force=True)
-
-        model_from_disk.to_netcdf(out_path)
-        assert out_path.exists()
-        assert out_path.is_file()
+            model.to_csv(tmp_path / "out_dir", dropna=False)
 
     def test_save_lp(self, tmp_path, model):
+        """The built optimisation problem can be saved as an LP file."""
         out_path = tmp_path / "model.lp"
         model.backend.to_lp(out_path)
-
         assert "variables(flow_cap)" in out_path.read_text()
 
     def test_save_per_spore(self, tmp_path):
+        """SPORES results can be saved as one file per SPORE instead of a single file."""
         model = calliope.examples.national_scale(scenario="spores")
         model.build()
         model.solve(spores={"save_per_spore_path": tmp_path})
 
         for i in ["0", "1", "2", "3"]:
-            assert os.path.isfile(tmp_path / f"spore_{i}.nc")
-        assert not os.path.isfile(tmp_path / "output.nc")
+            assert (tmp_path / f"spore_{i}.nc").is_file()
+        assert not (tmp_path / "output.nc").exists()
 
 
 class TestYaml:
@@ -243,7 +225,7 @@ e: False
         "nested_string": "a.b.c: 1\na.b.foo: 2\nb.a.c.bar: foo",
     }
 
-    TEST_EXPECTED = {
+    TEST_EXPECTED: dict[str, dict] = {
         "simple_nested": {"somekey": {"nested": 1}, "anotherkey": 2},
         "triple_nested": {"foo": {"bar": 1, "baz": 2, "nested": {"value": 5}}},
         "complex_commented": {

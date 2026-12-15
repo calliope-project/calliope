@@ -23,9 +23,13 @@ A new check warns if `flow_ramping` is used with timesteps shorter than one hour
 |fixed| the `where` helper function no longer drops the enclosing `where` array, so arithmetic inside it (e.g., `where(flow_cap / my_param, my_param)`) is not evaluated on entries the component's `where` string excludes.
 This stops invalid values (e.g., NaN multipliers, which Gurobi rejects) being created for those entries (#913).
 
+|fixed| `calliope.read_netcdf` restores the attributes of coordinates, as it already does for data variables, instead of returning them in serialised form with `serialised_*` entries (#919).
+
 ### Internal changes
 
 |fixed| Improved HiGHS backend: faster shadow price extraction; batched variable and constraint construction, leading to model build times on a similar order as the Gurobi backend
+
+|fixed| `repr()` of a model that has not been built no longer raises an `AttributeError` (#918).
 
 |fixed| circular scenario references now raise a clear `ModelError` naming the reference cycle instead of a bare `RecursionError` (#900).
 
