@@ -8,6 +8,7 @@ import bisect
 import importlib
 import logging
 from collections.abc import Iterable
+from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
 from typing import Any, Literal, SupportsFloat, overload
@@ -26,6 +27,14 @@ if importlib.util.find_spec("highspy") is not None:
     import highspy
 
 LOGGER = logging.getLogger(__name__)
+
+
+@dataclass
+class HighsPiecewiseConstraint:
+    """Indices of the auxiliary HiGHS rows and columns for one PWL constraint."""
+
+    rows: list[int]
+    columns: list[int]
 
 
 class HighsBackendModel(backend_model.BackendModel):
@@ -404,7 +413,24 @@ class HighsBackendModel(backend_model.BackendModel):
         """
         if key not in self._dataset or self._dataset[key].obj_type != component_type:
             return
-        if component_type in ("variables", "constraints"):
+        if component_type == "piecewise_constraints":
+            pieces = [
+                val
+                for val in self._dataset[key].values.ravel()
+                if isinstance(val, HighsPiecewiseConstraint)
+            ]
+            rows = sorted({i for piece in pieces for i in piece.rows})
+            columns = sorted({i for piece in pieces for i in piece.columns})
+            del self._dataset[key]
+            if rows:
+                self._instance.deleteRows(len(rows), np.asarray(rows, dtype=np.int32))
+                self._shift_stale_indices(rows, "constraints")
+            if columns:
+                self._instance.deleteCols(
+                    len(columns), np.asarray(columns, dtype=np.int32)
+                )
+                self._shift_stale_indices(columns, "variables")
+        elif component_type in ("variables", "constraints"):
             deleted = self._collect_indices(self._dataset[key])
             del self._dataset[key]
             if deleted:
@@ -451,7 +477,15 @@ class HighsBackendModel(backend_model.BackendModel):
 
         for da in self._dataset.data_vars.values():
             obj_type = da.attrs.get("obj_type")
-            if obj_type in obj_targets:
+            if obj_type == "piecewise_constraints":
+                for val in da.values.ravel():
+                    if not isinstance(val, HighsPiecewiseConstraint):
+                        continue
+                    indices = val.columns if component_type == "variables" else val.rows
+                    indices[:] = [
+                        i - bisect.bisect_left(sorted_deleted, i) for i in indices
+                    ]
+            elif obj_type in obj_targets:
                 for val in da.values.ravel():
                     if val is None or (isinstance(val, float) and np.isnan(val)):
                         continue
@@ -558,10 +592,60 @@ class HighsBackendModel(backend_model.BackendModel):
         *vals: float,
         name: str,
         n_breakpoints: int,
-    ) -> None:
-        raise NotImplementedError(
-            "Piecewise constraints are not yet implemented for the HiGHS backend."
-        )
+    ) -> HighsPiecewiseConstraint:
+        if not isinstance(x_var, highspy.highs.highs_var) or not isinstance(
+            y_var, highspy.highs.highs_var
+        ):
+            raise BackendError(
+                "HiGHS backend can only build piecewise constraints using decision variables."
+            )
+
+        x = np.asarray(vals[:n_breakpoints], dtype=float)
+        y = np.asarray(vals[n_breakpoints:], dtype=float)
+        if x.size != y.size:
+            raise BackendError("Arguments xpts and ypts must have the same length.")
+        valid = ~(np.isnan(x) | np.isnan(y))
+        if np.any(np.isnan(x) != np.isnan(y)):
+            raise BackendError("Piecewise breakpoint values must be paired.")
+        x, y = x[valid], y[valid]
+        if x.size < 2 or not np.isfinite(x).all() or not np.isfinite(y).all():
+            raise BackendError(
+                "Piecewise constraints require at least two finite breakpoints."
+            )
+        if np.any(np.diff(x) <= 0):
+            raise BackendError("Piecewise x breakpoints must be strictly increasing.")
+
+        # A convex combination on one selected segment represents arbitrary
+        # (including nonconvex) PWL graphs over the breakpoint domain.
+        columns = []
+        weights = []
+        segments = []
+        rows = []
+        for i in range(x.size):
+            var = self._instance.addVariable(lb=0, ub=1, name=f"{name}_weight_{i}")
+            weights.append(var)
+            columns.append(var.index)
+        for i in range(x.size - 1):
+            var = self._instance.addVariable(
+                lb=0,
+                ub=1,
+                type=highspy.HighsVarType.kInteger,
+                name=f"{name}_segment_{i}",
+            )
+            segments.append(var)
+            columns.append(var.index)
+
+        def add_row(expr):
+            rows.append(self._instance.addConstr(expr).index)
+
+        add_row(sum(weights) == 1)
+        add_row(sum(segments) == 1)
+        add_row(x_var == sum(float(v) * w for v, w in zip(x, weights, strict=True)))
+        add_row(y_var == sum(float(v) * w for v, w in zip(y, weights, strict=True)))
+        for i, weight in enumerate(weights):
+            adjacent = segments[max(0, i - 1) : min(len(segments), i + 1)]
+            add_row(weight <= sum(adjacent))
+        return HighsPiecewiseConstraint(rows=rows, columns=columns)
 
     def _update_highs_variable(
         self, orig: highspy.highs.highs_var, lower_bound: float, upper_bound: float
