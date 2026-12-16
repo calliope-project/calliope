@@ -24,6 +24,8 @@ A new check warns if `flow_ramping` is used with timesteps shorter than one hour
 
 ### Internal changes
 
+|changed| The `where` string grammar is reused within each parsed math component to reduce parsing time (#926).
+
 |fixed| Improved HiGHS backend: faster shadow price extraction; batched variable and constraint construction, leading to model build times on a similar order as the Gurobi backend
 
 |fixed| `repr()` of a model that has not been built no longer raises an `AttributeError` (#918).

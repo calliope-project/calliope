@@ -360,6 +360,39 @@ def evaluate_component_expression(evaluate_component_where, eval_expr_args):
 
 
 class TestParsedComponent:
+    def test_where_parser_reused_within_component(self, component_obj):
+        with patch.object(
+            where_parser,
+            "generate_where_string_parser",
+            wraps=where_parser.generate_where_string_parser,
+        ) as generate_parser:
+            component_obj.parse_top_level_where()
+            equations = component_obj.parse_equations()
+            false_where = component_obj.parse_where_string("False")
+
+        generate_parser.assert_called_once_with(**component_obj._where_components)
+        assert len(component_obj.where) == 1
+        assert len(equations) == 1
+        assert len(false_where) == 1
+
+    def test_where_parser_is_scoped_to_component(
+        self, component_obj, parsing_components
+    ):
+        other_component = parsing.ParsedBackendComponent(
+            "constraints", "bar", component_obj._unparsed, parsing_components
+        )
+        with patch.object(
+            where_parser,
+            "generate_where_string_parser",
+            wraps=where_parser.generate_where_string_parser,
+        ) as generate_parser:
+            component_obj.parse_where_string("True")
+            other_component.parse_where_string("False")
+            component_obj.parse_where_string("False")
+
+        assert generate_parser.call_count == 2
+        assert component_obj._where_parser is not other_component._where_parser
+
     @pytest.mark.parametrize(
         "parse_string",
         [
