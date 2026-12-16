@@ -464,7 +464,7 @@ class TestNewBackend:
             assert cols
             assert all(integrality[col] == expected for col in cols)
 
-    def test_add_piecewise_constraint_not_implemented(self):
+    def test_add_and_delete_piecewise_constraint(self):
         m = build_model(
             {
                 "data_definitions": {
@@ -489,23 +489,39 @@ class TestNewBackend:
             },
         )
         m.build(backend="highs")
-        with pytest.raises(
-            NotImplementedError,
-            match="Piecewise constraints are not yet implemented for the HiGHS backend.",
-        ):
-            m.backend.add_piecewise_constraint(
-                "foo",
-                {
-                    "foreach": ["nodes", "techs", "carriers"],
-                    "where": "[test_supply_elec] in techs AND piecewise_x AND piecewise_y",
-                    "x_values": "piecewise_x",
-                    "x_expression": "flow_cap",
-                    "y_values": "piecewise_y",
-                    "y_expression": "source_cap",
-                    "description": "FOO",
-                    "active": True,
-                },
-            )
+        before = (m.backend._instance.getNumRow(), m.backend._instance.getNumCol())
+        m.backend.add_piecewise_constraint(
+            "foo",
+            {
+                "foreach": ["nodes", "techs", "carriers"],
+                "where": "flow_cap AND [test_supply_elec] in techs AND piecewise_x AND piecewise_y",
+                "x_values": "piecewise_x",
+                "x_expression": "flow_cap",
+                "y_values": "piecewise_y",
+                "y_expression": "flow_cap",
+                "description": "FOO",
+                "active": True,
+            },
+        )
+        assert m.backend.get_piecewise_constraint("foo").notnull().any()
+        definition = {
+            "foreach": ["nodes", "techs", "carriers"],
+            "where": "flow_cap AND [test_supply_elec] in techs AND piecewise_x AND piecewise_y",
+            "x_values": "piecewise_x",
+            "x_expression": "flow_cap",
+            "y_values": "piecewise_y",
+            "y_expression": "flow_cap",
+            "description": "FOO",
+            "active": True,
+        }
+        m.backend.add_piecewise_constraint("bar", definition)
+        m.backend.delete_component("foo", "piecewise_constraints")
+        assert m.backend.get_piecewise_constraint("bar").notnull().any()
+        m.backend.delete_component("bar", "piecewise_constraints")
+        assert (
+            m.backend._instance.getNumRow(),
+            m.backend._instance.getNumCol(),
+        ) == before
 
 
 class TestDeleteComponent:
@@ -706,3 +722,65 @@ class TestHighsImportHandling:
         m = build_model({}, "simple_supply,two_hours")
         with pytest.raises(ImportError, match="Install the `highspy` package"):
             m.build(backend="highs")
+
+
+def test_piecewise_nonconvex_and_delete():
+    from calliope.backend.highs_backend_model import HighsBackendModel
+
+    backend = HighsBackendModel.__new__(HighsBackendModel)
+    backend._instance = highspy.Highs()
+    backend._instance.setOptionValue("output_flag", False)
+    x = backend._instance.addVariable(lb=0, ub=2)
+    y = backend._instance.addVariable(lb=-10, ub=10)
+    backend._instance.addConstr(x == 0.5)
+    piece = backend._to_piecewise_constraint(
+        x, y, 0, 1, 2, 0, 2, 0, name="curve", n_breakpoints=3
+    )
+    backend._instance.run()
+    assert backend._instance.getSolution().col_value[y.index] == pytest.approx(1)
+    assert len(piece.columns) == 5
+    assert len(piece.rows) == 7
+
+
+@pytest.mark.parametrize("values", [(0, 0, 1, 2), (0, 1, 1, np.nan), (0, 1, 1, np.inf)])
+def test_piecewise_invalid_breakpoints(values):
+    from calliope.backend.highs_backend_model import HighsBackendModel
+
+    backend = HighsBackendModel.__new__(HighsBackendModel)
+    backend._instance = highspy.Highs()
+    x = backend._instance.addVariable()
+    y = backend._instance.addVariable()
+    with pytest.raises(exceptions.BackendError):
+        backend._to_piecewise_constraint(x, y, *values, name="curve", n_breakpoints=2)
+    assert backend._instance.getNumCol() == 2
+
+
+def test_piecewise_indices_shift_after_earlier_variable_deletion():
+    from calliope.backend.highs_backend_model import HighsBackendModel
+
+    backend = HighsBackendModel.__new__(HighsBackendModel)
+    backend._instance = highspy.Highs()
+    backend._instance.setOptionValue("output_flag", False)
+    backend._dataset = xr.Dataset()
+    prior = backend._instance.addVariable()
+    x = backend._instance.addVariable(lb=0, ub=2)
+    y = backend._instance.addVariable(lb=-10, ub=10)
+    backend._instance.addConstr(x == 0.5)
+    piece = backend._to_piecewise_constraint(
+        x, y, 0, 1, 2, 0, 2, 0, name="curve", n_breakpoints=3
+    )
+    for name, value, kind in [
+        ("prior", prior, "variables"),
+        ("curve", piece, "piecewise_constraints"),
+    ]:
+        data = np.empty((), dtype=object)
+        data[()] = value
+        backend._dataset[name] = xr.DataArray(data, attrs={"obj_type": kind})
+    original_columns = piece.columns.copy()
+    backend.delete_component("prior", "variables")
+    assert piece.columns == [i - 1 for i in original_columns]
+    backend._instance.run()
+    assert backend._instance.getSolution().col_value[1] == pytest.approx(1)
+    backend.delete_component("curve", "piecewise_constraints")
+    assert backend._instance.getNumCol() == 2
+    assert backend._instance.getNumRow() == 1

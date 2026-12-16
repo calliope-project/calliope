@@ -249,6 +249,8 @@ This should be a string name referencing an input parameter that contains the `b
 The values given by this parameter will be used to set the respective (`x` / `y`) expression at each breakpoint.
 1. It can be deactivated so that it does not appear in the built optimisation problem by setting `active: false`.
 
+The HiGHS backend uses binary variables to select a segment and restricts the curve to the supplied breakpoint range. Supply at least two finite points with strictly increasing x values. The direct Gurobi backend can extrapolate beyond the end points, so include the full required x range when switching backends.
+
 The component attributes combine to describe a piecewise curve that links the `x_expression` and `y_expression` according to their respective values in `x_values` and `y_values` at each breakpoint.
 
 !!! note
