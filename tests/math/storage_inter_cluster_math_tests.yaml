@@ -60,6 +60,7 @@ balance_storage_inter:
   overrides:
     nodes.a.techs.test_storage.cyclic_storage: true
     nodes.b.techs.test_storage.cyclic_storage: false
+    nodes.b.techs.test_storage.storage_initial: 0.5
   scenario: simple_storage,inter_cluster_storage
   lp_file: balance_storage_inter.lp
 
@@ -86,7 +87,10 @@ balance_storage_with_inter_cluster:
     global_expressions: [flow_out_inc_eff, flow_in_inc_eff]
     parameters: [storage_initial, storage_loss, timestep_resolution]
     lookups: [base_tech, cluster_first_timestep, cyclic_storage, include_storage, lookup_cluster_last_timestep]
-  overrides: {}
+  overrides:
+    nodes.a.techs.test_storage.cyclic_storage: true
+    nodes.b.techs.test_storage.cyclic_storage: false
+    nodes.b.techs.test_storage.storage_initial: 0.5
   scenario: simple_storage,inter_cluster_storage
   lp_file: balance_storage_with_inter_cluster.lp
 

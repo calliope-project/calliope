@@ -25,8 +25,10 @@ constraints:
   balance_supply_with_storage:
     sub_expressions:
       storage_previous_step: &storage_previous_step
+        # The initial stored carrier is part of `storage_inter_cluster` (see `balance_storage_inter`).
+        # `storage` only tracks the change within a clustered day, so it starts at zero.
         - where: timesteps==get_val_at_index(timesteps=0) AND NOT cyclic_storage==True
-          expression: storage_initial * storage_cap
+          expression: "0"
         - where: >-
             (
               (timesteps==get_val_at_index(timesteps=0) AND cyclic_storage==True)
@@ -100,7 +102,7 @@ constraints:
     sub_expressions:
       storage_previous_step:
         - where: datesteps==get_val_at_index(datesteps=0) AND NOT cyclic_storage==True
-          expression: storage_initial
+          expression: storage_initial * storage_cap
         - where: (datesteps==get_val_at_index(datesteps=0) AND cyclic_storage==True) OR NOT datesteps==get_val_at_index(datesteps=0)
           expression: ((1 - storage_loss) ** 24) * roll(storage_inter_cluster, datesteps=1)
       storage_intra:

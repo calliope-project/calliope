@@ -23,6 +23,10 @@ A new check warns if `flow_ramping` is used with timesteps shorter than one hour
 |fixed| `calliope.read_netcdf` restores the attributes of coordinates, as it already does for data variables, instead of returning them in serialised form with `serialised_*` entries (#919).
 
 |fixed| YAML written by Calliope, such as the YAML snippets in the math documentation, shows a string that spans several lines (e.g., a multi-line `where` or `expression`) as a literal block instead of a quoted string with `\n` escapes (#928).
+|fixed| `storage_initial` with the `storage_inter_cluster` math and `cyclic_storage: false`.
+The initial stored carrier is now set as `storage_initial * storage_cap` on the first `storage_inter_cluster` value, as `storage_initial` is a fraction of the storage capacity.
+Before, it was set as an absolute value there, and `storage_initial * storage_cap` was also added to the start of the intra-cluster `storage` of the first clustered day.
+As that change is repeated on every day that the first cluster represents, the storage could discharge many times its initial content without charging (e.g., 21 times in the national-scale example model with time clustering and `storage_initial: 0.5` for the battery).
 
 ### Internal changes
 
