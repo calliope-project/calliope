@@ -2,7 +2,9 @@ import numpy as np
 import xarray as xr
 
 
-def test_total_generation_weights_output_without_double_counting_exports(simple_supply_build_func):
+def test_total_generation_weights_output_without_double_counting_exports(
+    simple_supply_build_func,
+):
     techs = ["supply", "conversion", "storage", "transmission", "demand"]
     coords = {
         "nodes": ["a"],
@@ -31,7 +33,10 @@ def test_total_generation_weights_output_without_double_counting_exports(simple_
     )
     assert result.sel(techs="supply", carriers="power").item() == 80
     assert result.sel(techs="conversion", carriers="power").item() == 18
-    assert set(result.dropna("techs", how="all").techs.values) == {"supply", "conversion"}
+    assert set(result.dropna("techs", how="all").techs.values) == {
+        "supply",
+        "conversion",
+    }
 
     output = backend._add_postprocessed(
         "total_generation", backend.math.postprocessed.root["total_generation"], ds
@@ -43,6 +48,8 @@ def test_total_generation_weights_output_without_double_counting_exports(simple_
     ds = ds.assign_coords(costs=["money"])
     backend.inputs = ds
     total = backend._add_postprocessed(
-        "total_levelised_cost", backend.math.postprocessed.root["total_levelised_cost"], ds
+        "total_levelised_cost",
+        backend.math.postprocessed.root["total_levelised_cost"],
+        ds,
     )
     assert total.sel(carriers="power", costs="money").item() == 21 / 98
