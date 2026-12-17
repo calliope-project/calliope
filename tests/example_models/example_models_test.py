@@ -164,7 +164,15 @@ class TestNationalScaleExampleModelSenseChecks:
                 ).item()
             ) == approx(0.3058923, abs=0.000001)
 
-            model.results.total_levelised_cost.item() == approx(0.05456, abs=1e-5)
+            generation = (
+                model.results.flow_out.where(
+                    model.inputs.base_tech.isin(["supply", "conversion"])
+                )
+                * model.inputs.timestep_weights
+            ).sum()
+            assert model.results.total_levelised_cost.item() == approx(
+                (model.results.cost.sum() / generation).item()
+            )
 
         return _example_tester
 
