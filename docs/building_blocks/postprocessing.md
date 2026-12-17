@@ -14,7 +14,7 @@ First, the following additional result variables are generated:
 * `unmet_sum`: sums up `unmet_demand` and `unmet_supply`.
 
 Levelised costs are calculated by dividing cost by production: `cost / production`.
-The production is based on `flow_out` + `flow_export` and is (temporarily, for calculation purposes only) scaled by weights to be consistent with the model.
+Production is timestep-weighted `flow_out`. Exports are already part of `flow_out` and are counted once. The system total includes only supply and conversion generation, excluding storage discharge and transmission to avoid counting the same energy again. Per-technology costs remain available for storage and transmission.
 The costs are the `cost` expression from the model results.
 Costs are multiplied by weight in the constraints, so not further adjusted here.
 For the exact implementation, refer to the postprocessing section in the [base math reference page][base-math].

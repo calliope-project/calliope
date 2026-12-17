@@ -1357,14 +1357,25 @@ postprocessed:
   total_generation:
     title: Total generation
     description: >-
-      Sum of technology carrier outflow across all nodes and time periods.
+      Sum of technology carrier outflow across all nodes and weighted time periods.
     unit: energy
     foreach: [techs, carriers]
     default: 0
     where: flow_out AND NOT base_tech==demand
     equations:
-      - expression: sum(flow_out + flow_export * timestep_weights, over=[nodes, timesteps])
+      - expression: sum(flow_out * timestep_weights, over=[nodes, timesteps])
 
+  generated_energy:
+    title: Generated energy
+    description: >-
+      Weighted carrier outflow from supply and conversion technologies.
+      Storage discharge and transmission are excluded to avoid double counting.
+    unit: energy
+    foreach: [techs, carriers]
+    default: 0
+    where: flow_out AND (base_tech==supply OR base_tech==conversion)
+    equations:
+      - expression: sum(flow_out * timestep_weights, over=[nodes, timesteps])
   systemwide_levelised_cost:
     title: Systemwide levelised cost of energy (LCOE)
     description: >-
@@ -1385,9 +1396,9 @@ postprocessed:
     unit: $\frac{\text{cost}}{\text{energy}}$
     foreach: [carriers, costs]
     default: 0
-    where: sum(total_generation, over=techs)>0
+    where: sum(generated_energy, over=techs)>0
     equations:
-      - expression: sum(cost, over=[nodes, techs]) / sum(total_generation, over=techs)
+      - expression: sum(cost, over=[nodes, techs]) / sum(generated_energy, over=techs)
 
   unmet_sum:
     title: Net unmet demand
