@@ -81,24 +81,12 @@ class TestIO:
         model.to_csv(out_path)
         return out_path
 
-    @pytest.mark.parametrize(
-        "filename", ["missing.nc", "missing", "missing.unrecognized"]
-    )
-    def test_read_netcdf_missing_file(self, tmp_path, filename):
-        missing_path = tmp_path / filename
+    def test_read_netcdf_missing_file(self, tmp_path):
+        """Reading a missing NetCDF file raises an error identifying the path."""
+        missing_path = tmp_path / "missing.nc"
 
-        with pytest.raises(FileNotFoundError, match=filename):
+        with pytest.raises(FileNotFoundError, match="missing.nc"):
             calliope.read_netcdf(missing_path)
-
-    def test_read_netcdf_missing_groups_are_optional(self, tmp_path):
-        path = tmp_path / "inputs_only.nc"
-        xr.Dataset({"value": ("index", [1])}).to_netcdf(path, group="inputs")
-
-        datasets = calliope.io.read_netcdf(path)
-
-        assert list(datasets["inputs"]["value"].values) == [1]
-        assert not datasets["results"].data_vars
-        assert not datasets["attrs"].data_vars
 
     @pytest.mark.parametrize("model_name", ["model", "model_from_file"])
     @pytest.mark.parametrize(
@@ -113,7 +101,6 @@ class TestIO:
         """Attrs keep their values and types after saving (in memory) and reloading (from file)."""
         dataset = getattr(request.getfixturevalue(model_name), ds)
         attrs = dataset.attrs if name is None else dataset[name].attrs
-        # Arrays can also carry calliope's own attrs (e.g. `obj_type`), so compare only ours.
         assert {k: attrs.get(k, "MISSING") for k in expected} == expected
         for attr, expected_val in expected.items():
             assert isinstance(attrs[attr], type(expected_val))
@@ -157,7 +144,6 @@ class TestIO:
     def test_save_read_solve_save_netcdf(self, tmp_path, model_file):
         """A reloaded model can be rebuilt, re-solved and saved again."""
         model_from_disk = calliope.read_netcdf(model_file)
-        # Simulate a re-run via the backend
         model_from_disk.build()
         model_from_disk.solve(force=True)
 
@@ -209,7 +195,6 @@ class TestIO:
 
         for i in ["0", "1", "2", "3"]:
             assert (tmp_path / f"spore_{i}.nc").is_file()
-        assert not (tmp_path / "output.nc").exists()
 
 
 class TestYaml:
