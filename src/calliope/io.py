@@ -305,6 +305,14 @@ class _MultilineStrRepresenter(ruamel_yaml.representer.RoundTripRepresenter):
 
 _MultilineStrRepresenter.add_representer(str, _MultilineStrRepresenter.represent_str)
 
+# Shared YAML writer for `to_yaml`, configured once; its settings are fixed and it holds no per-call state.
+_YAML_WRITER = ruamel_yaml.YAML()
+_YAML_WRITER.Representer = _MultilineStrRepresenter
+_YAML_WRITER.indent = YAML_INDENT
+_YAML_WRITER.block_seq_indent = YAML_BLOCK_SEQUENCE_INDENT
+# Keep dictionary order
+_YAML_WRITER.sort_base_mapping_type_on_output = False  # type: ignore[assignment]
+
 
 def to_yaml(data: AttrDict | dict, path: None | str | Path = None) -> str:
     """Conversion to YAML.
@@ -313,13 +321,6 @@ def to_yaml(data: AttrDict | dict, path: None | str | Path = None) -> str:
     if ``path`` is None.
     """
     result = AttrDict(data).copy()
-    # Prepare YAML parsing settings
-    yaml_ = ruamel_yaml.YAML()
-    yaml_.Representer = _MultilineStrRepresenter
-    yaml_.indent = YAML_INDENT
-    yaml_.block_seq_indent = YAML_BLOCK_SEQUENCE_INDENT
-    # Keep dictionary order
-    yaml_.sort_base_mapping_type_on_output = False  # type: ignore[assignment]
 
     # Numpy objects should be converted to regular Python objects,
     # so that they are properly displayed in the resulting YAML output
@@ -334,7 +335,7 @@ def to_yaml(data: AttrDict | dict, path: None | str | Path = None) -> str:
             result.set_key(k, bool(v))
         # Lists are turned into seqs so that they are formatted nicely
         elif isinstance(v, list):
-            result.set_key(k, yaml_.seq(v))
+            result.set_key(k, _YAML_WRITER.seq(v))
         elif isinstance(v, Path):
             result.set_key(k, str(v))
 
@@ -342,8 +343,8 @@ def to_yaml(data: AttrDict | dict, path: None | str | Path = None) -> str:
 
     if path is not None:
         with open(path, "w") as f:
-            yaml_.dump(result, f)
+            _YAML_WRITER.dump(result, f)
 
     stream = StringIO()
-    yaml_.dump(result, stream)
+    _YAML_WRITER.dump(result, stream)
     return stream.getvalue()

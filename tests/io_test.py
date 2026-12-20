@@ -377,6 +377,18 @@ import:
         assert "where: |-\n  a AND\n    b\n" in yaml_text
         assert calliope.io.read_rich_yaml(yaml_text) == data
 
+    def test_to_yaml_shared_writer_has_no_state_leak(self):
+        """The shared YAML writer keeps the same output for repeated and interleaved calls."""
+        multiline = {"where": "a AND\n  b"}
+        plain = {"name": "plain", "list": [1, 2]}
+        first = calliope.io.to_yaml(multiline)
+        plain_text = calliope.io.to_yaml(plain)
+
+        assert calliope.io.to_yaml(multiline) == first
+        assert calliope.io.to_yaml(plain) == plain_text
+        assert "name: plain\n" in plain_text
+        assert "\\n" not in first
+
     def test_to_yaml_complex(self, tmp_path, yaml_text):
         """Saving to a file/string should handle special cases."""
         yaml_dict = calliope.io.read_rich_yaml(yaml_text)
