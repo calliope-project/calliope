@@ -368,6 +368,24 @@ import:
         reloaded = calliope.io.read_rich_yaml(yaml_text)
         assert reloaded == expected_dict
 
+    def test_to_yaml_multiline_string(self):
+        """A string with newlines is written as a literal block, not with escaped newlines."""
+        data = {"where": "a AND\n  b", "equations": [{"expression": "x\n+ y"}]}
+        yaml_text = calliope.io.to_yaml(data)
+
+        assert "\\n" not in yaml_text
+        assert "where: |-\n  a AND\n    b\n" in yaml_text
+        assert calliope.io.read_rich_yaml(yaml_text) == data
+
+    def test_to_yaml_multiline_in_list(self):
+        """Multi-line strings inside lists are written as literal blocks and reload unchanged."""
+        data = {"constraints": ["x\ny", "single line"], "plain": "no newline"}
+        yaml_text = calliope.io.to_yaml(data)
+
+        assert "- |-\n" in yaml_text
+        assert "plain: no newline\n" in yaml_text
+        assert calliope.io.read_rich_yaml(yaml_text) == data
+
     def test_to_yaml_complex(self, tmp_path, yaml_text):
         """Saving to a file/string should handle special cases."""
         yaml_dict = calliope.io.read_rich_yaml(yaml_text)

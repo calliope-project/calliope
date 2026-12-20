@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 import ruamel.yaml as ruamel_yaml
 import xarray as xr
+from ruamel.yaml.scalarstring import walk_tree
 
 from calliope.attrdict import AttrDict
 from calliope.util.tools import listify, relative_path
@@ -325,6 +326,8 @@ def to_yaml(data: AttrDict | dict, path: None | str | Path = None) -> str:
             result.set_key(k, str(v))
 
     result = result.as_dict()
+    # Strings spanning several lines are written as literal blocks
+    walk_tree(result)
 
     if path is not None:
         with open(path, "w") as f:
