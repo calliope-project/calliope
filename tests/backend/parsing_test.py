@@ -361,6 +361,7 @@ def evaluate_component_expression(evaluate_component_where, eval_expr_args):
 
 class TestParsedComponent:
     def test_where_parser_reused_within_component(self, component_obj):
+        """All where expressions in a component reuse its parser."""
         with patch.object(
             where_parser,
             "generate_where_string_parser",
@@ -378,6 +379,7 @@ class TestParsedComponent:
     def test_where_parser_is_scoped_to_component(
         self, component_obj, parsing_components
     ):
+        """Each component has its own where parser."""
         other_component = parsing.ParsedBackendComponent(
             "constraints", "bar", component_obj._unparsed, parsing_components
         )
