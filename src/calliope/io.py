@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 import ruamel.yaml as ruamel_yaml
 import xarray as xr
+from ruamel.yaml.scalarstring import walk_tree
 
 from calliope.attrdict import AttrDict
 from calliope.util.tools import listify, relative_path
@@ -293,27 +294,6 @@ def _resolve_yaml_imports(
     return loaded_dict
 
 
-class _MultilineStrRepresenter(ruamel_yaml.representer.RoundTripRepresenter):
-    """Writes strings that span several lines as literal blocks, not quoted strings with escaped newlines."""
-
-    def represent_str(self, data: str) -> ruamel_yaml.nodes.ScalarNode:
-        """Represent a string, as a literal block if it contains a newline."""
-        if "\n" in data:
-            return self.represent_scalar("tag:yaml.org,2002:str", data, style="|")
-        return super().represent_str(data)
-
-
-_MultilineStrRepresenter.add_representer(str, _MultilineStrRepresenter.represent_str)
-
-# Shared YAML writer for `to_yaml`, configured once; its settings are fixed and it holds no per-call state.
-_YAML_WRITER = ruamel_yaml.YAML()
-_YAML_WRITER.Representer = _MultilineStrRepresenter
-_YAML_WRITER.indent = YAML_INDENT
-_YAML_WRITER.block_seq_indent = YAML_BLOCK_SEQUENCE_INDENT
-# Keep dictionary order
-_YAML_WRITER.sort_base_mapping_type_on_output = False  # type: ignore[assignment]
-
-
 def to_yaml(data: AttrDict | dict, path: None | str | Path = None) -> str:
     """Conversion to YAML.
 
@@ -321,6 +301,12 @@ def to_yaml(data: AttrDict | dict, path: None | str | Path = None) -> str:
     if ``path`` is None.
     """
     result = AttrDict(data).copy()
+    # Prepare YAML parsing settings
+    yaml_ = ruamel_yaml.YAML()
+    yaml_.indent = YAML_INDENT
+    yaml_.block_seq_indent = YAML_BLOCK_SEQUENCE_INDENT
+    # Keep dictionary order
+    yaml_.sort_base_mapping_type_on_output = False  # type: ignore[assignment]
 
     # Numpy objects should be converted to regular Python objects,
     # so that they are properly displayed in the resulting YAML output
@@ -335,16 +321,18 @@ def to_yaml(data: AttrDict | dict, path: None | str | Path = None) -> str:
             result.set_key(k, bool(v))
         # Lists are turned into seqs so that they are formatted nicely
         elif isinstance(v, list):
-            result.set_key(k, _YAML_WRITER.seq(v))
+            result.set_key(k, yaml_.seq(v))
         elif isinstance(v, Path):
             result.set_key(k, str(v))
 
     result = result.as_dict()
+    # Strings spanning several lines are written as literal blocks
+    walk_tree(result)
 
     if path is not None:
         with open(path, "w") as f:
-            _YAML_WRITER.dump(result, f)
+            yaml_.dump(result, f)
 
     stream = StringIO()
-    _YAML_WRITER.dump(result, stream)
+    yaml_.dump(result, stream)
     return stream.getvalue()

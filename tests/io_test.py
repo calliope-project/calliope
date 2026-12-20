@@ -377,17 +377,14 @@ import:
         assert "where: |-\n  a AND\n    b\n" in yaml_text
         assert calliope.io.read_rich_yaml(yaml_text) == data
 
-    def test_to_yaml_shared_writer_has_no_state_leak(self):
-        """The shared YAML writer keeps the same output for repeated and interleaved calls."""
-        multiline = {"where": "a AND\n  b"}
-        plain = {"name": "plain", "list": [1, 2]}
-        first = calliope.io.to_yaml(multiline)
-        plain_text = calliope.io.to_yaml(plain)
+    def test_to_yaml_multiline_in_list(self):
+        """Multi-line strings inside lists are written as literal blocks and reload unchanged."""
+        data = {"constraints": ["x\ny", "single line"], "plain": "no newline"}
+        yaml_text = calliope.io.to_yaml(data)
 
-        assert calliope.io.to_yaml(multiline) == first
-        assert calliope.io.to_yaml(plain) == plain_text
-        assert "name: plain\n" in plain_text
-        assert "\\n" not in first
+        assert "- |-\n" in yaml_text
+        assert "plain: no newline\n" in yaml_text
+        assert calliope.io.read_rich_yaml(yaml_text) == data
 
     def test_to_yaml_complex(self, tmp_path, yaml_text):
         """Saving to a file/string should handle special cases."""
