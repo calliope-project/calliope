@@ -459,20 +459,6 @@ class TestModelDataBuilder:
         assert "non_ts_data" in model_data_builder.dataset
         assert model_data_builder.dataset["non_ts_data"].equals(simple_da)
 
-    @pytest.mark.parametrize("metadata_name", ["name", "color"])
-    def test_update_metadata_dtypes_without_unknown_input_log(
-        self, debug_caplog, model_data_builder: ModelDataBuilder, metadata_name
-    ):
-        """Presentation metadata is not a model-math input."""
-        metadata = xr.Dataset({metadata_name: xr.DataArray("presentation metadata")})
-
-        updated_ds = model_data_builder._update_dtypes(metadata, "foo")
-
-        assert updated_ds[metadata_name].item() == "presentation metadata"
-        assert f"input data `{metadata_name}` not defined in model math" not in (
-            debug_caplog.text
-        )
-
     def test_update_dtypes_still_logs_unknown_inputs(
         self, debug_caplog, model_data_builder: ModelDataBuilder
     ):
@@ -933,6 +919,15 @@ class TestActiveFalse:
 
 
 class TestModelDataCleaner:
+    def test_clean_discards_color_and_preserves_name(self, model_data_cleaner):
+        """Legacy colors are discarded while names remain available as lookups."""
+        model_data_cleaner.dataset["color"] = xr.DataArray("red")
+        model_data_cleaner.clean()
+
+        assert "color" not in model_data_cleaner.dataset
+        assert "name" in model_data_cleaner.dataset
+        assert "name" in model_data_cleaner.math.lookups.root
+
     def test_clean_data_from_undefined_members(
         self, debug_caplog, model_data_cleaner: ModelDataCleaner
     ):
@@ -1067,44 +1062,8 @@ class TestModelDataCleaner:
         model_data_cleaner.add_link_distances()
         assert "Link distances will not be computed automatically" in debug_caplog.text
 
-    def test_add_colors_no_init_da(
-        self, debug_caplog, model_data_cleaner: ModelDataCleaner
-    ):
-        model_data_cleaner.clean_data_from_undefined_members()
-        model_data_cleaner.add_colors()
-        assert "Building technology color" in debug_caplog.text
-        np.testing.assert_array_equal(
-            model_data_cleaner.dataset["color"].values,
-            ["#19122b", "#17344c", "#185b48", "#3c7632"],
-        )
 
-    def test_add_colors_full_init_da(
-        self, debug_caplog, model_data_cleaner: ModelDataCleaner
-    ):
-        model_data_cleaner.clean_data_from_undefined_members()
-        model_data_cleaner.dataset["color"] = xr.DataArray(
-            ["#123", "#654", "#321", "#456"], dims=("techs",)
-        )
-        color_da_copy = model_data_cleaner.dataset["color"].copy()
-        model_data_cleaner.add_colors()
-        assert "technology color" not in debug_caplog.text
-        assert model_data_cleaner.dataset["color"].equals(color_da_copy)
 
-    def test_add_colors_partial_init_da(
-        self, debug_caplog, model_data_cleaner: ModelDataCleaner
-    ):
-        model_data_cleaner.clean_data_from_undefined_members()
-        model_data_cleaner.dataset["color"] = pd.Series(
-            ["#123", np.nan, "#321", "#456"],
-            index=model_data_cleaner.dataset.techs.to_index(),
-        ).to_xarray()
-
-        model_data_cleaner.add_colors()
-        assert "Filling missing technology color" in debug_caplog.text
-        np.testing.assert_array_equal(
-            model_data_cleaner.dataset["color"].values,
-            ["#123", "#17344c", "#321", "#456"],
-        )
 
 
 class TestSubset:

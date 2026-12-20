@@ -3,7 +3,6 @@
 """Model data processing functionality."""
 
 import functools
-import itertools
 import logging
 from abc import ABC
 from collections.abc import Hashable, Iterable, Mapping
@@ -63,11 +62,10 @@ class ModelDTypeUpdater(ABC):
                     var_name, subset=["lookups", "parameters", "dimensions"]
                 )
             except KeyError:
-                if var_name not in {"name", "color"}:
-                    LOGGER.info(
-                        f"{prefix}input data `{var_name}` not defined in model math; "
-                        "it will not be available in the optimisation problem."
-                    )
+                LOGGER.info(
+                    f"{prefix}input data `{var_name}` not defined in model math; "
+                    "it will not be available in the optimisation problem."
+                )
                 continue
 
             dtype_str = math_def.dtype  # type: ignore
@@ -354,6 +352,7 @@ class ModelDataBuilder(ModelDTypeUpdater):
         for idx_name, idx_inputs in definition.root.items():
             input_data_das: list[xr.DataArray] = []
             input_defs = idx_inputs.model_dump(exclude=exclude)
+            input_defs.pop("color", None)
             if idx_inputs.name is None:
                 input_defs.pop("name", None)
             for name, input_data in input_defs.items():
@@ -574,20 +573,6 @@ class ModelDataBuilder(ModelDTypeUpdater):
 class ModelDataCleaner(ModelDTypeUpdater):
     """Model data cleaning class."""
 
-    # Output of: sns.color_palette('cubehelix', 10).as_hex()
-    _DEFAULT_PALETTE = [
-        "#19122b",
-        "#17344c",
-        "#185b48",
-        "#3c7632",
-        "#7e7a36",
-        "#bc7967",
-        "#d486af",
-        "#caa9e7",
-        "#c2d2f3",
-        "#d6f0ef",
-    ]
-
     def __init__(
         self,
         init_config: config_schema.Init,
@@ -612,10 +597,11 @@ class ModelDataCleaner(ModelDTypeUpdater):
 
     def clean(self):
         """Clean built dataset."""
-        self.dataset = self._update_dtypes(self.dataset)
+        self.dataset = self._update_dtypes(
+            self.dataset.drop_vars("color", errors="ignore")
+        )
         if not self.config.retain_inactive:
             self.clean_data_from_undefined_members()
-        self.add_colors()
         self.add_link_distances()
         self.update_and_resample_dimensions()
         self.dataset = self.dataset.assign_coords(
@@ -644,28 +630,6 @@ class ModelDataCleaner(ModelDTypeUpdater):
             )
         # dropping index values where they are irrelevant requires active to be NaN where False
         self.dataset = self._drop_undefined(ds, def_matrix)
-
-    def add_colors(self):
-        """If technology colours have not been provided / only partially provided, generate a sequence of colors to fill the gap.
-
-        This is a convenience function for downstream plotting.
-        Since we have removed core plotting components from Calliope, it is not a strictly necessary preprocessing step.
-        """
-        techs = self.dataset.techs
-        color_array = self.dataset.get("color")
-        default_palette_cycler = itertools.cycle(range(len(self._DEFAULT_PALETTE)))
-        new_color_array = xr.DataArray(
-            [self._DEFAULT_PALETTE[next(default_palette_cycler)] for tech in techs],
-            coords={"techs": techs},
-        )
-        if color_array is None:
-            LOGGER.debug("Building technology color array from default palette.")
-            self.dataset["color"] = new_color_array
-        elif color_array.isnull().any():
-            LOGGER.debug(
-                "Filling missing technology color array values from default palette."
-            )
-            self.dataset["color"] = self.dataset["color"].fillna(new_color_array)
 
     def add_link_distances(self):
         """If latitude/longitude are provided but distances between nodes have not been computed, compute them now.

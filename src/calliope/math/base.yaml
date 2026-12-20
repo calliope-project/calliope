@@ -448,6 +448,10 @@ parameters:
     unit: unitless.
 
 lookups:
+  name:
+    dtype: string
+    description: Human-readable name of a node or technology.
+
   base_tech:
     dtype: string
     one_of: [demand, supply, conversion, storage, transmission]
