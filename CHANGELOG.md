@@ -25,6 +25,8 @@ This stops invalid values (e.g., NaN multipliers, which Gurobi rejects) being cr
 
 |fixed| `calliope.read_netcdf` restores the attributes of coordinates, as it already does for data variables, instead of returning them in serialised form with `serialised_*` entries (#919).
 
+|fixed| YAML written by Calliope, such as the YAML snippets in the math documentation, shows a string that spans several lines (e.g., a multi-line `where` or `expression`) as a literal block instead of a quoted string with `\n` escapes (#928).
+
 ### Internal changes
 
 |fixed| Improved HiGHS backend: faster shadow price extraction; batched variable and constraint construction, leading to model build times on a similar order as the Gurobi backend

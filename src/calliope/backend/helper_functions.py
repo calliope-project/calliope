@@ -10,7 +10,7 @@ import functools
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from typing import Any, Literal, overload
+from typing import Any, ClassVar, Literal, overload
 
 import numpy as np
 import pandas as pd
@@ -33,20 +33,16 @@ class ParsingHelperFunction(ABC):
     ) -> None:
         """Abstract helper function class, which all helper functions must subclass.
 
-        The abstract properties and methods defined here must be defined by all helper functions.
+        The required class attributes and abstract methods defined here must be defined by all helper functions.
         """
         self._return_type = return_type
         self._attrs = attrs
 
-    @property
-    @abstractmethod
-    def ALLOWED_IN(self) -> list[Literal["where", "expression"]]:
-        """List of parseable math strings that this function can be accessed from."""
+    ALLOWED_IN: ClassVar[list[Literal["where", "expression"]]]
+    """List of parseable math strings that this function can be accessed from."""
 
-    @property
-    @abstractmethod
-    def NAME(self) -> str:
-        """Helper function name that is used in the math expression/where string."""
+    NAME: ClassVar[str]
+    """Helper function name that is used in the math expression/where string."""
 
     @property
     def ignore_where(self) -> bool:
@@ -57,14 +53,14 @@ class ParsingHelperFunction(ABC):
     def as_math_string(self, *args, **kwargs) -> str:
         """Method to update LaTeX math strings to include the action applied by the helper function.
 
-        This method is called when the class is initialised with ``return_type=math_string``.
+        This method is called when the class is initialised with `return_type=math_string`.
         """
 
     @abstractmethod
     def as_array(self, *args, **kwargs) -> xr.DataArray:
         """Method to apply the helper function to provide an n-dimensional array output.
 
-        This method is called when the class is initialised with ``return_type=array``.
+        This method is called when the class is initialised with `return_type=array`.
         """
 
     def __call__(self, *args, **kwargs) -> Any:
@@ -72,8 +68,8 @@ class ParsingHelperFunction(ABC):
 
         The value of `return_type` on initialisation of the class defines whether this
         method returns either:
-        - a string (``return_type=math_string``)
-        - :meth:xr.DataArray (``return_type=array``)
+        - a string (`return_type=math_string`)
+        - `xr.DataArray` (`return_type=array`)
         """
         if self._return_type == "math_string":
             return self.as_math_string(*args, **kwargs)
@@ -87,6 +83,11 @@ class ParsingHelperFunction(ABC):
         2. Wrap helper function __call__ in a check for the function being allowed in specific parsing string types.
         """
         super().__init_subclass__()
+        missing = [attr for attr in ("NAME", "ALLOWED_IN") if not hasattr(cls, attr)]
+        if missing:
+            raise TypeError(
+                f"Helper function `{cls.__name__}` must define class attribute(s): {', '.join(missing)}"
+            )
         for allowed in cls.ALLOWED_IN:
             if cls.NAME in _registry[allowed].keys():
                 raise ValueError(
@@ -196,9 +197,7 @@ class WhereAny(ParsingHelperFunction):
     """Apply `any` over a dimension in `where` string."""
 
     # Class name doesn't match NAME to avoid a clash with typing.Any
-    #:
     NAME = "any"
-    #:
     ALLOWED_IN = ["where"]
 
     def as_math_string(  # noqa: D102, override
@@ -240,7 +239,6 @@ class Sum(ParsingHelperFunction):
     """Apply a summation over dimension(s) in math expressions."""
 
     NAME = "sum"
-    #:
     ALLOWED_IN = ["expression", "where"]
 
     def as_math_string(  # noqa: D102, override
@@ -275,9 +273,7 @@ class Sum(ParsingHelperFunction):
 class ReduceCarrierDim(ParsingHelperFunction):
     """Sum over the carrier dimension in math components."""
 
-    #:
     NAME = "reduce_carrier_dim"
-    #:
     ALLOWED_IN = ["expression"]
 
     def as_math_string(self, array: str, flow_direction: Literal["in", "out"]) -> str:  # noqa: D102, override
@@ -305,11 +301,8 @@ class ReduceCarrierDim(ParsingHelperFunction):
 class SelectFromLookupArrays(ParsingHelperFunction):
     """N-dimensional indexing functionality."""
 
-    #:
     NAME = "select_from_lookup_arrays"
-    #:
     ALLOWED_IN = ["expression"]
-    #:
     ignore_where = True
 
     def as_math_string(self, array: str, **lookup_arrays: str) -> str:  # noqa: D102, override
@@ -408,9 +401,7 @@ class SelectFromLookupArrays(ParsingHelperFunction):
 class GetValAtIndex(ParsingHelperFunction):
     """Getter functionality for obtaining values at specific integer indices."""
 
-    #:
     NAME = "get_val_at_index"
-    #:
     ALLOWED_IN = ["expression", "where"]
 
     def as_math_string(self, **dim_idx_mapping: str) -> str:  # noqa: D102, override
@@ -468,11 +459,8 @@ class GetValAtIndex(ParsingHelperFunction):
 class Roll(ParsingHelperFunction):
     """Roll (a.k.a. shift) items along ordered dimensions."""
 
-    #:
     NAME = "roll"
-    #:
     ALLOWED_IN = ["expression"]
-    #:
     ignore_where = True
 
     def as_math_string(self, array: str, **roll_kwargs: str) -> str:  # noqa: D102, override
@@ -513,9 +501,7 @@ class Roll(ParsingHelperFunction):
 class Where(ParsingHelperFunction):
     """Apply `where` array _within_ an expression string."""
 
-    #:
     NAME = "where"
-    #:
     ALLOWED_IN = ["expression"]
 
     def as_math_string(self, array: str, condition: str) -> str:  # noqa: D102, override
@@ -569,11 +555,8 @@ class Where(ParsingHelperFunction):
 class MapDim(ParsingHelperFunction):
     """Select a specific member of a dimension in math expressions."""
 
-    #:
     NAME = "map_dim"
-    #:
     ALLOWED_IN = ["expression", "where"]
-    #:
     ignore_where = True
 
     def as_math_string(self, dim: str, mapper: str) -> str:  # noqa: D102, override
@@ -628,9 +611,7 @@ class MapDim(ParsingHelperFunction):
 class GroupSum(ParsingHelperFunction):
     """Apply a summation over an array grouping."""
 
-    #:
     NAME = "group_sum"
-    #:
     ALLOWED_IN = ["expression"]
 
     def as_math_string(self, array: str, groupby: str, group_dim: str) -> str:  # noqa: D102, override
@@ -715,7 +696,6 @@ class GroupDatetime(ParsingHelperFunction):
     """Apply a summation over a datetime group on a datetime dimension in math expressions."""
 
     NAME = "group_datetime"
-    #:
     ALLOWED_IN = ["expression"]
 
     def as_math_string(self, array: str, over: str, group: str) -> str:  # noqa: D102, override
@@ -805,9 +785,7 @@ class SumNextN(ParsingHelperFunction):
     Works best for ordered arrays (datetime, integer) and is equivalent to a summation over a rolling window.
     """
 
-    #:
     NAME = "sum_next_n"
-    #:
     ALLOWED_IN = ["expression"]
 
     def as_math_string(self, array: str, over: str, N: int) -> str:  # noqa: D102, override
