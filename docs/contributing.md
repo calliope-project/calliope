@@ -181,6 +181,24 @@ A paragraph or bullet-point list describing what changed and its impact,
 covering as many lines as needed.
 ```
 
+## AI conventions
+
+All contributions, regardless of the tools used, should adhere to a high standard of quality and should respect the limited time maintainers have to review them.
+While we do not restrict the use of AI agents as an aid during development, we do require authors to thoroughly review their submissions with the following in mind:
+
+1. Issue and PR descriptions should be in plain language and must be reviewed by the author before they are submitted.
+Overly verbose AI-generated text is not acceptable.
+1. Authors should review, understand, and test their code before submission.
+Doubly so if it was developed with AI assistance.
+1. Code should follow a "less is more" approach, meaning over-engineered or repetitive code is not acceptable.
+1. Keep contributions focused and try to avoid solving multiple issues in one PR.
+If a fix or change has a wide impact, coordinate with the maintainers beforehand.
+
+!!! warning "Automated AI submissions are not acceptable!"
+
+    Issues or PRs submitted by AI agents or similar tools without human review will be seen as breaching the rules stated above.
+    They will be closed without further review, and the account responsible may be banned from future contributions.
+
 ## Code conventions
 
 Start reading our code and you'll get the hang of it.

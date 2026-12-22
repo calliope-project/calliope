@@ -40,3 +40,15 @@ body:
       render: Shell
     validations:
       required: false
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Contribution rules
+      description: >-
+        By submitting this issue, you agree to follow our
+        [code of conduct](https://github.com/calliope-project/calliope/blob/main/CODE_OF_CONDUCT.md)
+        and [contribution guidelines](https://calliope.readthedocs.io/en/latest/contributing/),
+        including our [AI conventions](https://calliope.readthedocs.io/en/latest/contributing/#ai-conventions).
+      options:
+        - label: I have read the rules, including those on AI use, and have personally reviewed this issue.
+          required: true
