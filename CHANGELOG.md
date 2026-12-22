@@ -20,6 +20,9 @@ They use a reference period of one hour, so they are tighter than `ramping_up` a
 They are applied only in timesteps longer than one hour.
 A new check warns if `flow_ramping` is used with timesteps shorter than one hour, as these constraints assume that the previous timestep is at least one hour long.
 
+|fixed| the `where` helper function no longer drops the enclosing `where` array, so arithmetic inside it (e.g., `where(flow_cap / my_param, my_param)`) is not evaluated on entries the component's `where` string excludes.
+This stops invalid values (e.g., NaN multipliers, which Gurobi rejects) being created for those entries (#913).
+
 |fixed| `calliope.read_netcdf` restores the attributes of coordinates, as it already does for data variables, instead of returning them in serialised form with `serialised_*` entries (#919).
 
 |fixed| YAML written by Calliope, such as the YAML snippets in the math documentation, shows a string that spans several lines (e.g., a multi-line `where` or `expression`) as a literal block instead of a quoted string with `\n` escapes (#928).
