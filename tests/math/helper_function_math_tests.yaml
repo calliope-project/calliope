@@ -1,0 +1,141 @@
+# Helper function test configurations.
+# A helper may read its operand (first argument) at other indexes than the ones the constraint applies to
+# (e.g., `sum` reads all summed techs, `roll` reads the previous timestep).
+# The top-level `where` only selects where the constraint applies, so moving arithmetic into or out of
+# a helper must not change the constraint: every expression of a case must build the same `lp_file`.
+#
+# Each case builds a constraint `test` with `foreach`, `where` and one of `expressions`,
+# on the test model with `scenario` and `overrides`, plus any extra `math` (e.g., lookups).
+
+sum:
+  description: "Techs excluded by the top-level `where` are still summed."
+  scenario: simple_storage,two_hours
+  foreach: [nodes, techs, carriers]
+  where: base_tech==supply AND carrier_out
+  expressions:
+    - flow_cap <= sum(flow_cap, over=techs) * 0.5
+    - flow_cap <= sum(flow_cap * 0.5, over=techs)
+    - flow_cap <= 0.5 * sum(flow_cap, over=techs)
+  lp_file: helper_sum.lp
+
+sum_of_where:
+  description: "A helper's `where` condition must limit the summed techs."
+  scenario: simple_storage,two_hours
+  overrides:
+    techs.test_storage.is_storage: true
+  math:
+    lookups:
+      is_storage: {dtype: bool, default: false}
+  foreach: [nodes, techs, carriers]
+  where: base_tech==supply AND carrier_out
+  expressions:
+    - flow_cap <= sum(where(flow_cap, is_storage), over=techs) * 0.5
+    - flow_cap <= sum(where(flow_cap * 0.5, is_storage), over=techs)
+    # The condition can also be any `where` string, in double or single quotes.
+    - flow_cap <= sum(where(flow_cap * 0.5, "base_tech==storage"), over=techs)
+    - flow_cap <= sum(where(flow_cap, 'base_tech==storage'), over=techs) * 0.5
+  lp_file: helper_sum_of_where.lp
+
+sum_param_inside:
+  description: "Inside a sum, a parameter takes the value of each summed tech."
+  scenario: simple_storage,two_hours
+  overrides:
+    techs.test_supply_elec.flow_out_eff: 0.5
+    techs.test_storage.flow_out_eff: 0.25
+  foreach: [nodes, techs, carriers]
+  where: base_tech==supply AND carrier_out
+  expressions:
+    - flow_cap <= sum(flow_cap * flow_out_eff, over=techs)
+  lp_file: helper_sum_param_inside.lp
+
+sum_param_outside:
+  description: "Outside a sum, a parameter takes the value of the constraint's own tech."
+  scenario: simple_storage,two_hours
+  overrides:
+    techs.test_supply_elec.flow_out_eff: 0.5
+    techs.test_storage.flow_out_eff: 0.25
+  foreach: [nodes, techs, carriers]
+  where: base_tech==supply AND carrier_out
+  expressions:
+    - flow_cap <= sum(flow_cap, over=techs) * flow_out_eff
+  lp_file: helper_sum_param_outside.lp
+
+reduce_carrier_dim:
+  description: "Carriers excluded by the top-level `where` are still summed."
+  scenario: simple_chp,two_hours
+  foreach: [nodes, techs, carriers]
+  where: carrier_out AND base_tech==conversion AND carriers==electricity
+  expressions:
+    - flow_cap <= reduce_carrier_dim(flow_cap, out) * 0.5
+    - flow_cap <= reduce_carrier_dim(flow_cap * 0.5, out)
+  lp_file: helper_reduce_carrier_dim.lp
+
+sum_next_n:
+  description: "Timesteps excluded by the top-level `where` are still summed."
+  scenario: simple_supply
+  overrides:
+    config.init.subset.timesteps: ["2005-01-01 00:00", "2005-01-01 02:00"]
+  foreach: [nodes, techs, carriers, timesteps]
+  where: base_tech==supply AND carrier_out AND timesteps<=get_val_at_index(timesteps=0)
+  expressions:
+    - flow_out <= sum_next_n(flow_out, timesteps, 2) * 0.5
+    - flow_out <= sum_next_n(flow_out * 0.5, timesteps, 2)
+  lp_file: helper_sum_next_n.lp
+
+sum_of_sum_next_n:
+  description: "A sum of timestep windows uses all timesteps."
+  scenario: simple_supply
+  overrides:
+    config.init.subset.timesteps: ["2005-01-01 00:00", "2005-01-01 02:00"]
+  foreach: [nodes, techs, carriers]
+  where: base_tech==supply AND carrier_out
+  expressions:
+    - flow_cap >= sum(sum_next_n(flow_out, timesteps, 2), over=timesteps) * 0.5
+    - flow_cap >= sum(sum_next_n(flow_out * 0.5, timesteps, 2), over=timesteps)
+  lp_file: helper_sum_of_sum_next_n.lp
+
+roll:
+  description: "The timestep rolled from is used even if the top-level `where` excludes it."
+  scenario: simple_supply,two_hours
+  foreach: [nodes, techs, carriers, timesteps]
+  where: base_tech==supply AND carrier_out AND timesteps>=get_val_at_index(timesteps=1)
+  expressions:
+    - flow_out <= roll(flow_out, timesteps=1) * 0.5
+    - flow_out <= roll(flow_out * 0.5, timesteps=1)
+  lp_file: helper_roll.lp
+
+select_from_lookup_arrays:
+  description: "A looked-up tech is used even if the top-level `where` excludes it."
+  scenario: simple_storage,two_hours
+  overrides:
+    techs.test_supply_elec.partner: test_storage
+  math:
+    lookups:
+      partner: {dtype: string}
+  foreach: [nodes, techs, carriers]
+  where: base_tech==supply AND carrier_out
+  expressions:
+    - flow_cap <= select_from_lookup_arrays(flow_cap, techs=partner) * 0.5
+    - flow_cap <= select_from_lookup_arrays(flow_cap * 0.5, techs=partner)
+  lp_file: helper_select_from_lookup_arrays.lp
+
+sum_of_group_sum:
+  description: "Group members are used even if the top-level `where` excludes them."
+  scenario: simple_storage,two_hours
+  math:
+    dimensions:
+      tech_groups: {iterator: tech_group, dtype: string}
+    lookups:
+      tech_group: {dtype: string}
+    parameters:
+      group_weight: {}
+  overrides:
+    techs.test_supply_elec.tech_group: supply_group
+    techs.test_storage.tech_group: storage_group
+    data_definitions.group_weight: {data: [1, 2], index: [supply_group, storage_group], dims: tech_groups}
+  foreach: [nodes, techs, carriers]
+  where: base_tech==supply AND carrier_out
+  expressions:
+    - flow_cap <= sum(group_sum(flow_cap, tech_group, tech_groups) * group_weight, over=tech_groups) * 0.5
+    - flow_cap <= sum(group_sum(flow_cap * 0.5, tech_group, tech_groups) * group_weight, over=tech_groups)
+  lp_file: helper_sum_of_group_sum.lp

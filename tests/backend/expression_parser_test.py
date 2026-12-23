@@ -22,6 +22,9 @@ class DummyFunc1(helper_functions.ParsingHelperFunction):
     NAME = "dummy_func_1"
     ALLOWED_IN = ["expression"]
 
+    def inner_where(self, where, *args, **kwargs):
+        return where
+
     def as_math_string(self, x):
         return f"{x} * 10"
 
@@ -32,6 +35,9 @@ class DummyFunc1(helper_functions.ParsingHelperFunction):
 class DummyFunc2(helper_functions.ParsingHelperFunction):
     NAME = "dummy_func_2"
     ALLOWED_IN = ["expression"]
+
+    def inner_where(self, where, *args, **kwargs):
+        return where
 
     def as_math_string(self, x, y):
         return f"{x} + {y}"
@@ -172,7 +178,7 @@ def helper_function_one_parser_in_args(identifier, request):
 @pytest.fixture
 def eval_kwargs(dummy_pyomo_backend_model):
     attrs = eval_attrs.EvalAttrs(
-        helper_functions=helper_functions._registry["expression"],
+        helper_functions=helper_functions.helpers_for("expression"),
         equation_name="foobar",
         backend_data=dummy_pyomo_backend_model._dataset,
         math=dummy_pyomo_backend_model.math,
@@ -907,7 +913,7 @@ class TestAsMathString:
     @pytest.fixture
     def latex_eval_kwargs(self, dummy_latex_backend_model):
         attrs = eval_attrs.EvalAttrs(
-            helper_functions=helper_functions._registry["expression"],
+            helper_functions=helper_functions.helpers_for("expression"),
             equation_name="foobar",
             backend_data=dummy_latex_backend_model._dataset,
             math=dummy_latex_backend_model.math,
@@ -1238,29 +1244,6 @@ class TestApplyDefault:
         )
         evaluated_ = self.assert_method_called(2, parsed_[0], **eval_kwargs)
         assert evaluated_.item()() == 13
-
-    def test_apply_default_in_helper_function_with_arithmetic(
-        self, helper_function_allow_arithmetic, eval_kwargs
-    ):
-        """Test that _apply_default is applied when arithmetic is passed to helper function.
-
-        The sum helper function should receive an array with defaults already applied
-        when the input is an arithmetic expression (e.g., sum(with_inf + 1, over=[...])).
-        """
-
-        # Test sum over arithmetic with with_inf
-        parsed_ = helper_function_allow_arithmetic.parse_string(
-            "sum(with_inf + 1, over=[nodes, techs])", parse_all=True
-        )
-        where = eval_kwargs["eval_attrs"].input_data.with_inf_and_only_techs_as_bool
-        evaluated_ = self.assert_method_called(
-            1,
-            parsed_[0],
-            eval_kwargs["return_type"],
-            replace(eval_kwargs["eval_attrs"], where_array=where),
-        )
-
-        assert evaluated_.item()() == 11
 
 
 class TestApplyWhereArray:

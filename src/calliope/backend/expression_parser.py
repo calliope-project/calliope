@@ -43,7 +43,7 @@ import pyparsing as pp
 import xarray as xr
 
 from calliope.backend.eval_attrs import EvalAttrs
-from calliope.backend.helper_functions import ParsingHelperFunction
+from calliope.backend.helper_functions import ParsingHelperFunction, Where, helpers_for
 from calliope.exceptions import BackendError
 
 pp.ParserElement.enable_packrat()
@@ -433,7 +433,7 @@ class EvalFunction(EvalArrayOrMath):
         token_dict = tokens.as_dict()
         self.func_name: pp.ParseResults = token_dict["helper_function_name"]
         self.args: list = token_dict["args"]
-        self.kwargs: dict = token_dict["kwargs"]
+        self.kwargs: dict = token_dict.get("kwargs", {})
         self.values = tokens
         self.instring = instring
 
@@ -475,19 +475,29 @@ class EvalFunction(EvalArrayOrMath):
     def _eval(self, return_type: RETURN_T) -> str | xr.DataArray:
         """Pass evaluated arguments to evaluated helper function."""
         helper_function = self.func_name.eval(return_type, self.eval_attrs)
-        if helper_function.ignore_where:
-            self.eval_attrs = replace(self.eval_attrs, where_array=xr.DataArray(True))
 
-        args_ = []
-        for arg in self.args:
-            args_.append(self._arg_eval(return_type, arg))
+        kwargs_ = {
+            kwarg_name: self._arg_eval(return_type, kwarg_val)
+            for kwarg_name, kwarg_val in self.kwargs.items()
+        }
+        if not self.args:
+            return helper_function(**kwargs_)
 
-        kwargs_ = {}
-        for kwarg_name, kwarg_val in self.kwargs.items():
-            kwargs_[kwarg_name] = self._arg_eval(return_type, kwarg_val)
+        # The operand (first argument) is what the helper works on.
+        # The other arguments say how it is used, so they are evaluated first.
+        operand, *other_args = self.args
+        other_args_ = [self._arg_eval(return_type, arg) for arg in other_args]
 
-        evaluated = helper_function(*args_, **kwargs_)
-        return evaluated
+        if return_type == "array" and self.eval_attrs.apply_where:
+            # `where` marks where the helper's result is needed.
+            # Work out where the operand is needed to calculate it, and only calculate it there.
+            inner_where = helper_function.inner_where(
+                self.eval_attrs.where_array, *other_args_, **kwargs_
+            )
+            self.eval_attrs = replace(self.eval_attrs, where_array=inner_where)
+
+        operand_ = self._arg_eval(return_type, operand)
+        return helper_function(operand_, *other_args_, **kwargs_)
 
     def as_math_string(self) -> str:  # noqa: D102, override
         return self._eval("math_string")
@@ -874,10 +884,72 @@ class EvalGenericString(EvalArrayOrMath):
         return xr.DataArray(str(self.val), name=str(self.val))
 
 
+class EvalWhereString(EvalArrayOrMath):
+    """For processing a quoted `where` string inside an expression."""
+
+    def __init__(self, instring: str, loc: int, tokens: pp.ParseResults) -> None:
+        """Parse action to process successfully parsed quoted `where` strings.
+
+        Args:
+            instring (str): String that was parsed.
+            loc (int):
+                Location in parsed string where parsing error was logged.
+                pyparsing injects it alongside `instring` when setting the parse action.
+            tokens (pp.ParseResults):
+                Has two parsed elements: the text between the quotes (str),
+                and that text parsed with the `where` string grammar.
+        """
+        self.where_string, self.parsed_where = tokens
+        self.values = tokens
+        self.instring = instring
+        self.loc = loc
+
+    def __repr__(self) -> str:
+        """Programming / official string representation."""
+        return f"WHERE_STRING:{self.where_string}"
+
+    def _where_eval_attrs(self) -> EvalAttrs:
+        # Evaluated like a top-level `where` string: with `where` helpers.
+        return replace(
+            self.eval_attrs,
+            helper_functions=helpers_for("where"),
+            where_array=xr.DataArray(True),
+        )
+
+    def as_math_string(self) -> str:  # noqa: D102, override
+        return self.parsed_where.eval("math_string", self._where_eval_attrs())
+
+    def as_array(self) -> xr.DataArray:  # noqa: D102, override
+        return self.parsed_where.eval("array", self._where_eval_attrs())
+
+
+def where_string_parser(where_parser: pp.ParserElement) -> pp.ParserElement:
+    """Parse a quoted `where` string (single or double quotes) inside an expression.
+
+    Args:
+        where_parser (pp.ParserElement): Parser for `where` strings.
+
+    Returns:
+        pp.ParserElement: Parser for a quoted `where` string, evaluating to a boolean array.
+    """
+
+    def _parse_where(instring: str, loc: int, tokens: pp.ParseResults):
+        try:
+            parsed = where_parser.parse_string(tokens[0], parse_all=True)
+        except pp.ParseException as err:
+            # Stop parsing here, pointing at the error inside the quotes.
+            raise pp.ParseFatalException(instring, loc + 1 + err.loc, err.msg) from err
+        return EvalWhereString(instring, loc, pp.ParseResults([tokens[0], parsed[0]]))
+
+    quoted = pp.QuotedString('"') | pp.QuotedString("'")
+    return quoted.set_parse_action(_parse_where)
+
+
 def helper_function_parser(
     *args: pp.ParserElement,
     generic_identifier: pp.ParserElement,
     allow_function_in_function: bool = False,
+    where_string: pp.ParserElement | None = None,
 ) -> pp.ParserElement:
     """Process helper functions of the form `helper_function(*args, **kwargs)`.
 
@@ -902,6 +974,10 @@ def helper_function_parser(
             If True, allows functions to be defined inside functions.
             Nested functions are evaluated from the greatest level of nesting up to the main helper function.
             Defaults to True.
+        where_string (pp.ParserElement | None, optional):
+            Parser for a quoted `where` string.
+            If given, `where(<operand>, "<where string>")` is allowed.
+            Defaults to None.
 
     Returns:
         pp.ParserElement:
@@ -934,9 +1010,21 @@ def helper_function_parser(
     helper_func_args = args_ + pp.Suppress(",") + kwargs_ | pp.Opt(
         args_, default=[]
     ) + pp.Opt(kwargs_, default={})
-    helper_function << (
+    generic_helper_function = (
         pp.Combine(helper_function_name + lpar) + helper_func_args + rpar
     )
+
+    if where_string is None:
+        helper_function <<= generic_helper_function
+    else:
+        # `where(<operand>, "<where string>")`: the only place a quoted string is allowed.
+        where_name = pp.Literal(Where.NAME).set_results_name("helper_function_name")
+        where_name.set_parse_action(EvalHelperFuncName)
+        where_args = pp.Group(
+            arg_values.copy() + pp.Suppress(",") + where_string
+        ).set_results_name("args")
+        where_with_string = pp.Combine(where_name + lpar) + where_args + rpar
+        helper_function <<= where_with_string | generic_helper_function
 
     helper_function.set_parse_action(EvalFunction)
 
@@ -1215,7 +1303,9 @@ def generate_slice_parser(valid_component_names: Iterable) -> pp.ParserElement:
     )
 
 
-def generate_sub_expression_parser(valid_component_names: Iterable) -> pp.Forward:
+def generate_sub_expression_parser(
+    valid_component_names: Iterable, where_parser: pp.ParserElement | None = None
+) -> pp.Forward:
     """Create parser for sub expressions.
 
     These expressions are linked to the equation expression by e.g. `$bar`.
@@ -1226,6 +1316,9 @@ def generate_sub_expression_parser(valid_component_names: Iterable) -> pp.Forwar
         valid_component_names (Iterable):
             Allowed names for optimisation problem components (parameters, decision variables, expressions),
             to allow the parser to separate these from generic strings.
+
+        where_parser (pp.ParserElement | None, optional):
+            Parser for `where` strings in quotes: `where(flow_out, "base_tech==supply")`. Defaults to None.
 
     Returns:
         pp.ParserElement: Parser for expression strings under the constraint key "sub_expressions".
@@ -1247,6 +1340,9 @@ def generate_sub_expression_parser(valid_component_names: Iterable) -> pp.Forwar
         helper_func_list,
         evaluatable_identifier,
         generic_identifier=identifier,
+        where_string=None
+        if where_parser is None
+        else where_string_parser(where_parser),
     )
     arithmetic = arithmetic_parser(
         helper_function, sliced_param, number, unsliced_param, arithmetic=arithmetic
@@ -1254,7 +1350,9 @@ def generate_sub_expression_parser(valid_component_names: Iterable) -> pp.Forwar
     return arithmetic
 
 
-def generate_arithmetic_parser(valid_component_names: Iterable) -> pp.ParserElement:
+def generate_arithmetic_parser(
+    valid_component_names: Iterable, where_parser: pp.ParserElement | None = None
+) -> pp.ParserElement:
     """Create parser for arithmetic expressions (+, -, /, *, **).
 
     This parser allows arbitrarily nested arithmetic and function calls (and arithmetic inside function calls)
@@ -1264,6 +1362,9 @@ def generate_arithmetic_parser(valid_component_names: Iterable) -> pp.ParserElem
         valid_component_names (Iterable):
             Allowed names for optimisation problem components (parameters, decision variables, global_expressions),
             to allow the parser to separate these from generic strings.
+
+        where_parser (pp.ParserElement | None, optional):
+            Parser for `where` strings in quotes: `where(flow_out, "base_tech==supply")`. Defaults to None.
 
     Returns:
         pp.ParserElement: Partial parser for expression strings under the constraint key "equation/equations".
@@ -1286,6 +1387,9 @@ def generate_arithmetic_parser(valid_component_names: Iterable) -> pp.ParserElem
         helper_func_list,
         evaluatable_identifier,
         generic_identifier=identifier,
+        where_string=None
+        if where_parser is None
+        else where_string_parser(where_parser),
     )
     arithmetic = arithmetic_parser(
         helper_function,
@@ -1299,7 +1403,9 @@ def generate_arithmetic_parser(valid_component_names: Iterable) -> pp.ParserElem
     return arithmetic
 
 
-def generate_equation_parser(valid_component_names: Iterable) -> pp.ParserElement:
+def generate_equation_parser(
+    valid_component_names: Iterable, where_parser: pp.ParserElement | None = None
+) -> pp.ParserElement:
     """Create parser for equation expressions of the form LHS OPERATOR RHS (e.g. `foo == 1 + bar`).
 
     This parser allows arbitrarily nested arithmetic and function calls (and arithmetic inside function calls)
@@ -1310,10 +1416,13 @@ def generate_equation_parser(valid_component_names: Iterable) -> pp.ParserElemen
             Allowed names for optimisation problem components (parameters, decision variables, global_expressions),
             to allow the parser to separate these from generic strings.
 
+        where_parser (pp.ParserElement | None, optional):
+            Parser for `where` strings in quotes: `where(flow_out, "base_tech==supply")`. Defaults to None.
+
     Returns:
         pp.ParserElement: Parser for expression strings under the constraint key "equation/equations".
     """
-    arithmetic = generate_arithmetic_parser(valid_component_names)
+    arithmetic = generate_arithmetic_parser(valid_component_names, where_parser)
     equation_comparison = equation_comparison_parser(arithmetic)
 
     return equation_comparison

@@ -608,7 +608,7 @@ class BackendModelGenerator(ABC, metaclass=SelectiveWrappingMeta):
             "math": self.math,
             "input_data": self.inputs,
             "build_config": self.config,
-            "helper_functions": helper_functions._registry["where"],
+            "helper_functions": helper_functions.helpers_for("where"),
         }
         for name, check in data_checks.root.items():
             if check.active:
