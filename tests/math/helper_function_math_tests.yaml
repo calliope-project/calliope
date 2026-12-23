@@ -84,6 +84,18 @@ sum_next_n:
     - flow_out <= sum_next_n(flow_out * 0.5, timesteps, 2)
   lp_file: helper_sum_next_n.lp
 
+sum_of_sum_next_n:
+  description: "A sum of timestep windows uses all timesteps."
+  scenario: simple_supply
+  overrides:
+    config.init.subset.timesteps: ["2005-01-01 00:00", "2005-01-01 02:00"]
+  foreach: [nodes, techs, carriers]
+  where: base_tech==supply AND carrier_out
+  expressions:
+    - flow_cap >= sum(sum_next_n(flow_out, timesteps, 2), over=timesteps) * 0.5
+    - flow_cap >= sum(sum_next_n(flow_out * 0.5, timesteps, 2), over=timesteps)
+  lp_file: helper_sum_of_sum_next_n.lp
+
 roll:
   description: "Applies to the second timestep; `roll` reads the first."
   scenario: simple_supply,two_hours

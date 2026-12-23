@@ -812,6 +812,11 @@ class TestWhereStringInExpression:
         assert len(parsed) == 0
         assert check_error_or_warning(component_obj._errors, parse_string)
 
+    def test_shown_when_printed(self, parser):
+        """A quoted condition shows its text when the parsed expression is printed."""
+        parsed = parser.parse_string('where(foo, "with_inf_as_bool")', parse_all=True)
+        assert "WHERE_STRING:with_inf_as_bool" in repr(parsed[0])
+
     def test_error_points_inside_quotes(self, parser):
         """A mistake in a quoted condition is reported where parsing stopped inside the quotes."""
         parse_string = 'where(foo, "with_inf_as_bool AND")'

@@ -1015,7 +1015,7 @@ def helper_function_parser(
     )
 
     if where_string is None:
-        helper_function << generic_helper_function
+        helper_function <<= generic_helper_function
     else:
         # `where(<operand>, "<where string>")`: the only place a quoted string is allowed.
         where_name = pp.Literal(Where.NAME).set_results_name("helper_function_name")
@@ -1024,7 +1024,7 @@ def helper_function_parser(
             arg_values.copy() + pp.Suppress(",") + where_string
         ).set_results_name("args")
         where_with_string = pp.Combine(where_name + lpar) + where_args + rpar
-        helper_function << (where_with_string | generic_helper_function)
+        helper_function <<= where_with_string | generic_helper_function
 
     helper_function.set_parse_action(EvalFunction)
 
