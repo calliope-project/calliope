@@ -508,7 +508,7 @@ class ParsedBackendComponent(ParsedBackendEquation):
         """
         equations = self.generate_expression_list(
             expression_parser=self.equation_expression_parser(
-                self._expression_components, self._where_parser()
+                self._expression_components, self._where_parser
             ),
             expression_list=self._unparsed.equations,
             expression_group="equations",
@@ -518,7 +518,7 @@ class ParsedBackendComponent(ParsedBackendEquation):
         sub_expression_dict = {
             c_name: self.generate_expression_list(
                 expression_parser=expression_parser.generate_sub_expression_parser(
-                    self._expression_components, self._where_parser()
+                    self._expression_components, self._where_parser
                 ),
                 expression_list=c_list,
                 expression_group="sub_expressions",
@@ -600,10 +600,11 @@ class ParsedBackendComponent(ParsedBackendEquation):
                 they will be logged to `self._errors` to raise later.
         """
         self._tracker["expr_or_where"] = "where"
-        return self._parse_string(self._where_parser(), where_string)
+        return self._parse_string(self._where_parser, where_string)
 
+    @functools.cached_property
     def _where_parser(self) -> pp.ParserElement:
-        """Parser for `where` strings."""
+        """Parser for `where` strings, built once per component."""
         return where_parser.generate_where_string_parser(**self._where_components)
 
     def generate_expression_list(
