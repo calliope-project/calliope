@@ -381,6 +381,23 @@ class TestAsArray:
         )
         assert result.equals(expected_da)
 
+    def test_expression_group_sum_fail_no_members(
+        self, expression_group_sum, dummy_model_data
+    ):
+        """A grouping with no members is an error."""
+        groupby = xr.DataArray(
+            [np.nan, np.nan, np.nan, np.nan],
+            coords={"techs": dummy_model_data.with_inf.techs},
+            name="no_groups",
+        )
+        with pytest.raises(exceptions.BackendError) as excinfo:
+            expression_group_sum(
+                dummy_model_data.with_inf,
+                groupby,
+                xr.DataArray(["group_1"], name="new_dim"),
+            )
+        assert check_error_or_warning(excinfo, "`no_groups` has no values.")
+
     def test_expression_group_datetime_date(
         self, expression_group_datetime, dummy_model_data
     ):

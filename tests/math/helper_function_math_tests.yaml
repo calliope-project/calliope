@@ -1,14 +1,14 @@
 # Helper function test configurations.
 # A helper may read its operand (first argument) at other indexes than the ones the constraint applies to
 # (e.g., `sum` reads all summed techs, `roll` reads the previous timestep).
-# The constraint's `where` only selects where the constraint applies, so moving arithmetic into or out of
+# The top-level `where` only selects where the constraint applies, so moving arithmetic into or out of
 # a helper must not change the constraint: every expression of a case must build the same `lp_file`.
 #
 # Each case builds a constraint `test` with `foreach`, `where` and one of `expressions`,
 # on the test model with `scenario` and `overrides`, plus any extra `math` (e.g., lookups).
 
 sum:
-  description: "Applies to supply techs; the sum reads all techs."
+  description: "Techs excluded by the top-level `where` are still summed."
   scenario: simple_storage,two_hours
   foreach: [nodes, techs, carriers]
   where: base_tech==supply AND carrier_out
@@ -19,7 +19,7 @@ sum:
   lp_file: helper_sum.lp
 
 sum_of_where:
-  description: "Applies to supply techs; the sum reads storage techs only."
+  description: "A helper's `where` condition must limit the summed techs."
   scenario: simple_storage,two_hours
   overrides:
     techs.test_storage.is_storage: true
@@ -36,10 +36,8 @@ sum_of_where:
     - flow_cap <= sum(where(flow_cap, 'base_tech==storage'), over=techs) * 0.5
   lp_file: helper_sum_of_where.lp
 
-# A parameter indexed over the summed dimension is read at the summed tech inside the sum,
-# and at the tech the constraint applies to outside it, so these two cases build different constraints.
 sum_param_inside:
-  description: "flow_cap[t] <= sum over t' of flow_out_eff[t'] * flow_cap[t']"
+  description: "Inside a sum, a parameter takes the value of each summed tech."
   scenario: simple_storage,two_hours
   overrides:
     techs.test_supply_elec.flow_out_eff: 0.5
@@ -51,7 +49,7 @@ sum_param_inside:
   lp_file: helper_sum_param_inside.lp
 
 sum_param_outside:
-  description: "flow_cap[t] <= flow_out_eff[t] * sum over t' of flow_cap[t']"
+  description: "Outside a sum, a parameter takes the value of the constraint's own tech."
   scenario: simple_storage,two_hours
   overrides:
     techs.test_supply_elec.flow_out_eff: 0.5
@@ -63,7 +61,7 @@ sum_param_outside:
   lp_file: helper_sum_param_outside.lp
 
 reduce_carrier_dim:
-  description: "Applies to the electricity output of a CHP; the sum reads all its output carriers."
+  description: "Carriers excluded by the top-level `where` are still summed."
   scenario: simple_chp,two_hours
   foreach: [nodes, techs, carriers]
   where: carrier_out AND base_tech==conversion AND carriers==electricity
@@ -73,7 +71,7 @@ reduce_carrier_dim:
   lp_file: helper_reduce_carrier_dim.lp
 
 sum_next_n:
-  description: "Applies to the first timestep; the sum reads the first two timesteps."
+  description: "Timesteps excluded by the top-level `where` are still summed."
   scenario: simple_supply
   overrides:
     config.init.subset.timesteps: ["2005-01-01 00:00", "2005-01-01 02:00"]
@@ -97,7 +95,7 @@ sum_of_sum_next_n:
   lp_file: helper_sum_of_sum_next_n.lp
 
 roll:
-  description: "Applies to the second timestep; `roll` reads the first."
+  description: "The timestep rolled from is used even if the top-level `where` excludes it."
   scenario: simple_supply,two_hours
   foreach: [nodes, techs, carriers, timesteps]
   where: base_tech==supply AND carrier_out AND timesteps>=get_val_at_index(timesteps=1)
@@ -107,7 +105,7 @@ roll:
   lp_file: helper_roll.lp
 
 select_from_lookup_arrays:
-  description: "Applies to supply techs; the lookup reads their storage partner."
+  description: "A looked-up tech is used even if the top-level `where` excludes it."
   scenario: simple_storage,two_hours
   overrides:
     techs.test_supply_elec.partner: test_storage
@@ -121,6 +119,23 @@ select_from_lookup_arrays:
     - flow_cap <= select_from_lookup_arrays(flow_cap * 0.5, techs=partner)
   lp_file: helper_select_from_lookup_arrays.lp
 
-# `group_sum` and `group_datetime` are covered by unit tests only (tests/backend/helper_functions_test.py):
-# on `main`, they fail to build here because their group index does not align with the dimension's index
-# (string labels with pandas' string dtype, or lookup floats vs integer labels).
+sum_of_group_sum:
+  description: "Group members are used even if the top-level `where` excludes them."
+  scenario: simple_storage,two_hours
+  math:
+    dimensions:
+      tech_groups: {iterator: tech_group, dtype: string}
+    lookups:
+      tech_group: {dtype: string}
+    parameters:
+      group_weight: {}
+  overrides:
+    techs.test_supply_elec.tech_group: supply_group
+    techs.test_storage.tech_group: storage_group
+    data_definitions.group_weight: {data: [1, 2], index: [supply_group, storage_group], dims: tech_groups}
+  foreach: [nodes, techs, carriers]
+  where: base_tech==supply AND carrier_out
+  expressions:
+    - flow_cap <= sum(group_sum(flow_cap, tech_group, tech_groups) * group_weight, over=tech_groups) * 0.5
+    - flow_cap <= sum(group_sum(flow_cap * 0.5, tech_group, tech_groups) * group_weight, over=tech_groups)
+  lp_file: helper_sum_of_group_sum.lp

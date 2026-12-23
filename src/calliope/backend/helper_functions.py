@@ -43,6 +43,36 @@ def _reduce_where(where: xr.DataArray, dims: list[str]) -> xr.DataArray:
     return where.any([dim for dim in dims if dim in where.dims])
 
 
+def _check_not_all_null(array: xr.DataArray) -> None:
+    """At least one value must be set."""
+    if array.isnull().all():
+        raise BackendError(f"`{array.name}` has no values.")
+
+
+def _where_on_group_members(
+    where: xr.DataArray, groupby: xr.DataArray, group_dim: str
+) -> xr.DataArray:
+    """A group total needs the values of all members of its group."""
+    _check_not_all_null(groupby)
+    where = _reduce_where(where, list(groupby.dims))
+    if group_dim not in where.dims:
+        return where
+
+    members = groupby.stack(_members=groupby.dims)
+    is_member = members.notnull()
+    # Non-members get a placeholder group, which is masked out below.
+    groups = members.where(is_member, members[is_member][0])
+    where_by_group = where.reindex(
+        {group_dim: np.unique(members[is_member].values)}, fill_value=False
+    )
+    return (
+        where_by_group.sel({group_dim: groups})
+        .where(is_member, False)
+        .drop_vars(group_dim)
+        .unstack("_members")
+    )
+
+
 class ParsingHelperFunction(ABC):
     """Abstract base class for helper function parsing."""
 
@@ -734,32 +764,7 @@ class GroupSum(ParsingHelperFunction):
     def inner_where(  # noqa: D102, override
         self, where: xr.DataArray, groupby: xr.DataArray, group_dim: xr.DataArray
     ) -> xr.DataArray:
-        return self._where_on_group_members(where, groupby, str(group_dim.name))
-
-    @staticmethod
-    def _where_on_group_members(
-        where: xr.DataArray, groupby: xr.DataArray, group_dim: str
-    ) -> xr.DataArray:
-        """A group total needs the values of all members of its group."""
-        where = _reduce_where(where, list(groupby.dims))
-        if group_dim not in where.dims:
-            return where
-
-        members = groupby.stack(_members=groupby.dims)
-        is_member = members.notnull()
-        if not is_member.any():
-            return xr.zeros_like(where.isel({group_dim: 0}, drop=True))
-        # Non-members get a placeholder group, which is masked out below.
-        groups = members.where(is_member, members[is_member][0])
-        where_by_group = where.reindex(
-            {group_dim: np.unique(members[is_member].values)}, fill_value=False
-        )
-        return (
-            where_by_group.sel({group_dim: groups})
-            .where(is_member, False)
-            .drop_vars(group_dim)
-            .unstack("_members")
-        )
+        return _where_on_group_members(where, groupby, str(group_dim.name))
 
     def as_array(
         self, array: xr.DataArray, groupby: xr.DataArray, group_dim: xr.DataArray
@@ -815,6 +820,7 @@ class GroupSum(ParsingHelperFunction):
                   - expression: group_sum(flow_out, power_plant_groups, emission_groups) <= emission_limits
             ```
         """
+        _check_not_all_null(groupby)
         # We can't apply typical xarray rolling window functionality
         grouped: dict[str | int, xr.DataArray] = {}
 
@@ -848,7 +854,7 @@ class GroupDatetime(ParsingHelperFunction):
         self, where: xr.DataArray, over: xr.DataArray, group: xr.DataArray
     ) -> xr.DataArray:
         groupby = self._datetime_groupby(self._attrs.input_data[over.name], group)
-        return GroupSum._where_on_group_members(where, groupby, str(group.name))
+        return _where_on_group_members(where, groupby, str(group.name))
 
     def _datetime_groupby(
         self, datetimes: xr.DataArray, group: xr.DataArray
