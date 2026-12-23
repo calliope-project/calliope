@@ -46,7 +46,8 @@ from calliope.backend.eval_attrs import EvalAttrs
 from calliope.backend.helper_functions import ParsingHelperFunction, Where, helpers_for
 from calliope.exceptions import BackendError
 
-pp.ParserElement.enable_packrat()
+# The memo is cleared before every parse, so no limit is needed.
+pp.ParserElement.enable_packrat(cache_size_limit=None)
 
 SUB_EXPRESSION_CLASSIFIER = "$"
 
