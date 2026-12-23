@@ -95,7 +95,13 @@ class TestLatexBackendModel:
             <= dummy_model_data.with_inf_as_bool.sum()
         )
         assert "expr" in backend_model.math.parsing_components["where"]["results"]
-        assert backend_model.math_strings["global_expressions"]["expr"]
+        math_string = backend_model.math_strings["global_expressions"]["expr"]
+        assert math_string
+        assert (
+            r"\textbf{expr}_\text{node,tech} = "
+            r"\textbf{multi_dim_var}_\text{node,tech} + \textit{no_dims}"
+            in math_string
+        )
 
     @pytest.mark.parametrize(
         "backend_obj", ["valid_latex_backend", "dummy_latex_backend_model"]
@@ -121,6 +127,50 @@ class TestLatexBackendModel:
             "var_init_expr" in backend_model.math.parsing_components["where"]["results"]
         )
         assert backend_model.math_strings["global_expressions"]["var_init_expr"]
+
+    def test_add_expression_multiple_equations_with_lhs(
+        self, temp_dummy_latex_backend_model
+    ):
+        temp_dummy_latex_backend_model._load_inputs()
+        temp_dummy_latex_backend_model.add_variable(
+            "multi_dim_var",
+            {
+                "foreach": ["nodes", "techs"],
+                "where": "with_inf",
+                "bounds": {"min": 0, "max": 1},
+                "domain": "real",
+            },
+        )
+        temp_dummy_latex_backend_model.add_global_expression(
+            "my_expr",
+            {
+                "foreach": ["nodes", "techs"],
+                "where": "with_inf",
+                "equations": [
+                    {"expression": "multi_dim_var + 1", "where": "with_inf"},
+                    {"expression": "multi_dim_var + 2", "where": "not with_inf"},
+                ],
+            },
+        )
+        math_string = temp_dummy_latex_backend_model.math_strings["global_expressions"][
+            "my_expr"
+        ]
+        assert (
+            r"\qquad \textbf{my_expr}_\text{node,tech} = "
+            r"\textbf{multi_dim_var}_\text{node,tech} + 1\\[2em]"
+            in math_string
+        )
+        assert (
+            r"\qquad \textbf{my_expr}_\text{node,tech} = "
+            r"\textbf{multi_dim_var}_\text{node,tech} + 2\\[2em]"
+            in math_string
+        )
+        doc = temp_dummy_latex_backend_model.generate_math_doc(format="md")
+        assert (
+            r"\textbf{my\_expr}_\text{node,tech} = "
+            r"\textbf{multi\_dim\_var}_\text{node,tech} + 1"
+            in doc
+        )
 
     @pytest.mark.parametrize(
         "backend_obj", ["valid_latex_backend", "dummy_latex_backend_model"]
@@ -388,7 +438,7 @@ class TestLatexBackendModel:
                     \begin{equation}
                     \resizebox{\ifdim\width>\linewidth0.95\linewidth\else\width\fi}{!}{$
                     \begin{array}{l}
-                        \quad \textit{no_dims} + 2\\
+                        \quad \textbf{expr} = \textit{no_dims} + 2\\
                     \end{array}
                     $}
                     \end{equation}
@@ -428,7 +478,7 @@ class TestLatexBackendModel:
 
                         .. math::
                             \begin{array}{l}
-                                \quad \textit{no_dims} + 2\\
+                                \quad \textbf{expr} = \textit{no_dims} + 2\\
                             \end{array}
 
                     Parameters
@@ -464,7 +514,7 @@ class TestLatexBackendModel:
 
                     $$
                     \begin{array}{l}
-                        \quad \textit{no\_dims} + 2\\
+                        \quad \textbf{expr} = \textit{no\_dims} + 2\\
                     \end{array}
                     $$
 
@@ -518,7 +568,7 @@ class TestLatexBackendModel:
 
                     $$
                     \begin{array}{l}
-                        \quad 1 + 2\\
+                        \quad \textbf{expr} = 1 + 2\\
                     \end{array}
                     $$
                     """
@@ -553,7 +603,7 @@ class TestLatexBackendModel:
 
                         $$
                         \begin{array}{l}
-                            \quad 1 + 2\\
+                            \quad \textbf{expr} = 1 + 2\\
                         \end{array}
                         $$
 
@@ -602,7 +652,7 @@ class TestLatexBackendModel:
 
                         $$
                         \begin{array}{l}
-                            \quad \textit{no\_dims} + 1\\
+                            \quad \textbf{expr} = \textit{no\_dims} + 1\\
                         \end{array}
                         $$
 
@@ -764,7 +814,7 @@ class TestLatexBackendModel:
 
             $$
             \begin{array}{l}
-                \quad 1 + \textit{with\_inf}_\text{node,tech}\\
+                \quad \textbf{expr} = 1 + \textit{with\_inf}_\text{node,tech}\\
             \end{array}
             $$
 

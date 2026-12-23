@@ -24,6 +24,8 @@ A new check warns if `flow_ramping` is used with timesteps shorter than one hour
 
 |fixed| YAML written by Calliope, such as the YAML snippets in the math documentation, shows a string that spans several lines (e.g., a multi-line `where` or `expression`) as a literal block instead of a quoted string with `\n` escapes (#928).
 
+|changed| Generated LaTeX math for global expressions now includes the global expression name and dimensions on the left-hand side of each equation (#933).
+
 ### Internal changes
 
 |fixed| Improved HiGHS backend: faster shadow price extraction; batched variable and constraint construction, leading to model build times on a similar order as the Gurobi backend
