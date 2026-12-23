@@ -24,6 +24,9 @@ A new check warns if `flow_ramping` is used with timesteps shorter than one hour
 
 |fixed| YAML written by Calliope, such as the YAML snippets in the math documentation, shows a string that spans several lines (e.g., a multi-line `where` or `expression`) as a literal block instead of a quoted string with `\n` escapes (#928).
 
+|fixed| `select_from_lookup_arrays` now defaults lookup array dimensions that are not explicitly looked up to the source array's index, instead of failing with a misleading `IndexError`.
+If a lookup array carries a dimension that is absent from the source array, a clear `BackendError` is raised (#939).
+
 ### Internal changes
 
 |fixed| Improved HiGHS backend: faster shadow price extraction; batched variable and constraint construction, leading to model build times on a similar order as the Gurobi backend

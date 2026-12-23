@@ -325,7 +325,7 @@ class SelectFromLookupArrays(ParsingHelperFunction):
                 value: array whose values are either NaN or values from the dimension given in the key.
 
         Raises:
-            BackendError: `array` must be indexed over the dimensions given in the `lookup_arrays` dict keys.
+            BackendError: `array` must be indexed over the dimensions given in the `lookup_arrays` dict keys and any additional dimensions present on the lookup arrays.
             BackendError: All `lookup_arrays` must be indexed over all the dimensions given in the `lookup_arrays` dict keys.
 
         Returns:
@@ -352,40 +352,67 @@ class SelectFromLookupArrays(ParsingHelperFunction):
         # Reindex does not presently support vectorized lookups: https://github.com/pydata/xarray/issues/1553
         # Sel does (e.g. https://github.com/pydata/xarray/issues/4630) but can't handle missing keys
 
-        dims = set(lookup_arrays.keys())
-        missing_dims_in_component = dims.difference(array.dims)
+        lookup_dims = set(lookup_arrays.keys())
+        lookup_data = {
+            index_dim: self._attrs.input_data[index.name]
+            for index_dim, index in lookup_arrays.items()
+        }
+        all_lookup_dims = set().union(*(lookup.dims for lookup in lookup_data.values()))
+        extra_dims = all_lookup_dims - lookup_dims
+        missing_dims_in_component = lookup_dims.difference(array.dims)
+        extra_dims_not_in_component = extra_dims.difference(array.dims)
         missing_dims_in_lookup_tables = any(
-            dim not in lookup.dims for dim in dims for lookup in lookup_arrays.values()
+            dim not in lookup.dims
+            for dim in lookup_dims
+            for lookup in lookup_data.values()
         )
         if missing_dims_in_component:
             raise BackendError(
-                f"Cannot select items from `{array.name}` on the dimensions {dims} since the array is not indexed over the dimensions {missing_dims_in_component}"
+                f"Cannot select items from `{array.name}` on the dimensions {lookup_dims} since the array is not indexed over the dimensions {missing_dims_in_component}"
+            )
+        if extra_dims_not_in_component:
+            missing_str = sorted(extra_dims_not_in_component)
+            raise BackendError(
+                f"Cannot select items from `{array.name}` using lookup arrays indexed over "
+                f"{missing_str} since `{array.name}` is not indexed over {missing_str}."
             )
         if missing_dims_in_lookup_tables:
             raise BackendError(
-                f"All lookup arrays used to select items from `{array.name}` must be indexed over the dimensions {dims}"
+                f"All lookup arrays used to select items from `{array.name}` must be indexed over the dimensions {lookup_dims}"
             )
 
         dim = "dim_0"
+        stack_dims = [d for d in array.dims if d in all_lookup_dims]
+        broadcasted_lookups = xr.broadcast(*lookup_data.values())
         ixs = {}
         masks = []
+        stacked_coords = None
 
         # Turn string lookup values to numeric ones.
         # We stack the dimensions to handle multidimensional lookups
-        for index_dim, index in lookup_arrays.items():
-            stacked_lookup = self._attrs.input_data[index.name].stack({dim: dims})
+        for index_dim, lookup_da in zip(lookup_data.keys(), broadcasted_lookups):
+            stacked_lookup = lookup_da.stack({dim: stack_dims})
+            if stacked_coords is None:
+                stacked_coords = stacked_lookup[dim]
             ix = array.indexes[index_dim].get_indexer(stacked_lookup)
             if (ix == -1).all():
-                received_lookup = (
-                    self._attrs.input_data[index.name].to_series().dropna()
-                )
+                received_lookup = lookup_data[index_dim].to_series().dropna()
                 raise IndexError(
-                    f"Trying to select items on the dimension {index_dim} from the {index.name} lookup array, but no matches found. Received: {received_lookup}"
+                    f"Trying to select items on the dimension {index_dim} from the {lookup_arrays[index_dim].name} lookup array, but no matches found. Received: {received_lookup}"
                 )
-            ixs[index_dim] = xr.DataArray(
-                np.fmax(0, ix), coords={dim: stacked_lookup[dim]}
-            )
+            ixs[index_dim] = xr.DataArray(np.fmax(0, ix), coords={dim: stacked_coords})
             masks.append(ix >= 0)
+
+        # Default lookup dimensions not being explicitly looked up to the source index.
+        if stacked_coords is not None:
+            for extra_dim in stack_dims:
+                if extra_dim in ixs:
+                    continue
+                ix = array.indexes[extra_dim].get_indexer(stacked_coords[extra_dim])
+                ixs[extra_dim] = xr.DataArray(
+                    np.fmax(0, ix), coords={dim: stacked_coords}
+                )
+                masks.append(ix >= 0)
 
         # Create a mask to nullify any lookup values that are not given (i.e., are np.nan in the lookup array)
         mask = functools.reduce(lambda x, y: x & y, masks)
@@ -394,7 +421,7 @@ class SelectFromLookupArrays(ParsingHelperFunction):
 
         if not mask.all():
             result[{dim: ~mask}] = np.nan
-        unstacked_result = result.drop_vars(dims).unstack(dim)
+        unstacked_result = result.drop_vars(stack_dims).unstack(dim)
         return unstacked_result
 
 
