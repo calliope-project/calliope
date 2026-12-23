@@ -8,6 +8,7 @@ s.t.
 
 c_e_constraints(balance_storage_inter)(b__test_storage__2005_01_01_00_00)_:
 +1 variables(storage_inter_cluster)(b__test_storage__2005_01_01_00_00)
+-0.5 variables(storage_cap)(b__test_storage)
 = 0.0
 
 c_e_constraints(balance_storage_inter)(a__test_storage__2005_01_01_00_00)_:
@@ -67,6 +68,7 @@ c_e_constraints(balance_storage_inter)(b__test_storage__2005_01_05_00_00)_:
 bounds
    1 <= ONE_VAR_CONSTANT <= 1
    0 <= variables(storage_inter_cluster)(b__test_storage__2005_01_01_00_00) <= +inf
+   0 <= variables(storage_cap)(b__test_storage) <= 15
    0 <= variables(storage_inter_cluster)(a__test_storage__2005_01_01_00_00) <= +inf
    0 <= variables(storage_inter_cluster)(a__test_storage__2005_01_05_00_00) <= +inf
    -inf <= variables(storage)(a__test_storage__2005_01_01_00_00) <= +inf
