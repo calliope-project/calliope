@@ -132,6 +132,20 @@ class TestAsArray:
 
         assert all(func_name in helper_functions.helpers_for(i) for i in string_types)
 
+    @pytest.mark.parametrize(
+        ("attrs", "missing"),
+        [
+            ({}, "NAME, ALLOWED_IN"),
+            ({"NAME": "missing_allowed_in"}, "ALLOWED_IN"),
+            ({"ALLOWED_IN": ["where"]}, "NAME"),
+        ],
+    )
+    def test_missing_required_class_attrs(self, attrs, missing):
+        with pytest.raises(
+            TypeError, match=rf"must define class attribute\(s\): {missing}"
+        ):
+            type("IncompleteFunc", (helper_functions.ParsingHelperFunction,), attrs)
+
     @pytest.mark.parametrize("arr", ["with_inf", "no_dims", "timesteps"])
     def test_any_not_bool(self, dummy_model_data: xr.Dataset, where_any, arr):
         with pytest.raises(
