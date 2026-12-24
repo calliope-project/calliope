@@ -242,10 +242,7 @@ class TestAsArray:
             return_type="array", attrs=attrs
         )
         new_array = func(model_data.with_inf, techs=model_data.partner_tech)
-        expected = [
-            [3.0, 1.0, np.nan, 1.0],
-            [2.0, np.inf, 2.0, np.nan],
-        ]
+        expected = [[3.0, 1.0, np.nan, 1.0], [2.0, np.inf, 2.0, np.nan]]
         assert np.array_equal(
             new_array.transpose(*model_data.with_inf.dims), expected, equal_nan=True
         )
@@ -256,20 +253,14 @@ class TestAsArray:
         self, dummy_model_data, dummy_model_math
     ):
         partner_tech = xr.DataArray(
-            [
-                ["bazfoo", np.nan, np.nan, np.nan],
-                ["foobaz", np.nan, np.nan, np.nan],
-            ],
+            [["bazfoo", np.nan, np.nan, np.nan], ["foobaz", np.nan, np.nan, np.nan]],
             coords={"nodes": dummy_model_data.nodes, "techs": dummy_model_data.techs},
             name="partner_tech",
         ).where(lambda x: x != "nan")
         source = dummy_model_data.carrier_out.astype(float)
         # partner_carrier lacks `nodes`, while partner_tech has `nodes`.
         partner_carrier = xr.DataArray(
-            [
-                ["bar", "foo", "foo", "foo"],
-                ["foo", "bar", "bar", "bar"],
-            ],
+            [["bar", "foo", "foo", "foo"], ["foo", "bar", "bar", "bar"]],
             coords={"carriers": source.carriers, "techs": source.techs},
             name="partner_carrier",
         )
@@ -322,11 +313,7 @@ class TestAsArray:
                 techs=dummy_model_data.lookup_multi_dim_techs,
             )
         assert check_error_or_warning(
-            excinfo,
-            [
-                "Cannot select items from `only_techs`",
-                "nodes",
-            ],
+            excinfo, ["Cannot select items from `only_techs`", "nodes"]
         )
 
     def test_select_from_lookup_arrays_model_build_with_node_tech_lookup(self):
@@ -362,9 +349,7 @@ class TestAsArray:
         assert built.notnull().sum() == 2
         for node in ("a", "b"):
             expr = str(
-                built.sel(
-                    nodes=node, techs="test_supply_elec", carriers="electricity"
-                )
+                built.sel(nodes=node, techs="test_supply_elec", carriers="electricity")
                 .item()
                 .expr
             )
