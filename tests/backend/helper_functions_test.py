@@ -202,6 +202,10 @@ class TestAsArray:
                 {"nodes": "lookup_multi_dim_nodes", "techs": "lookup_multi_dim_techs"},
                 [[np.inf, np.nan, 2, np.nan], [3, np.nan, np.nan, np.nan]],
             ),
+            (
+                {"techs": "lookup_multi_dim_techs"},
+                [[1.0, np.nan, np.nan, np.nan], [np.nan, np.nan, np.nan, np.nan]],
+            ),
         ],
     )
     def test_select_from_lookup_arrays(
@@ -218,6 +222,149 @@ class TestAsArray:
         )
         for dim in dummy_model_data.with_inf.dims:
             assert new_array[dim].equals(dummy_model_data[dim])
+
+    def test_select_from_lookup_arrays_defaults_non_lookup_dims_to_source(
+        self, dummy_model_data, dummy_model_math
+    ):
+        partner_tech = xr.DataArray(
+            [
+                ["bazfoo", "barfoo", np.nan, "foobar"],
+                ["foobaz", "foobar", "foobaz", np.nan],
+            ],
+            coords={"nodes": dummy_model_data.nodes, "techs": dummy_model_data.techs},
+            name="partner_tech",
+        ).where(lambda x: x != "nan")
+        model_data = dummy_model_data.assign(partner_tech=partner_tech)
+        attrs = eval_attrs.EvalAttrs(
+            input_data=model_data, equation_name="foo", math=dummy_model_math
+        )
+        func = helper_functions._registry["expression"]["select_from_lookup_arrays"](
+            return_type="array", attrs=attrs
+        )
+        new_array = func(model_data.with_inf, techs=model_data.partner_tech)
+        expected = [[3.0, 1.0, np.nan, 1.0], [2.0, np.inf, 2.0, np.nan]]
+        assert np.array_equal(
+            new_array.transpose(*model_data.with_inf.dims), expected, equal_nan=True
+        )
+        for dim in model_data.with_inf.dims:
+            assert new_array[dim].equals(model_data[dim])
+
+    def test_select_from_lookup_arrays_broadcasts_extra_dim_across_lookups(
+        self, dummy_model_data, dummy_model_math
+    ):
+        partner_tech = xr.DataArray(
+            [["bazfoo", np.nan, np.nan, np.nan], ["foobaz", np.nan, np.nan, np.nan]],
+            coords={"nodes": dummy_model_data.nodes, "techs": dummy_model_data.techs},
+            name="partner_tech",
+        ).where(lambda x: x != "nan")
+        source = dummy_model_data.carrier_out.astype(float)
+        # partner_carrier lacks `nodes`, while partner_tech has `nodes`.
+        partner_carrier = xr.DataArray(
+            [["bar", "foo", "foo", "foo"], ["foo", "bar", "bar", "bar"]],
+            coords={"carriers": source.carriers, "techs": source.techs},
+            name="partner_carrier",
+        )
+        # Make source values depend on (node, tech, carrier) so any misalignment shows up.
+        source = xr.DataArray(
+            np.arange(16, dtype=float).reshape(2, 4, 2),
+            coords={
+                "nodes": dummy_model_data.nodes,
+                "techs": dummy_model_data.techs,
+                "carriers": source.carriers,
+            },
+            name="source",
+        )
+        partner_tech_3d = partner_tech.broadcast_like(source).copy()
+        partner_tech_3d.name = "partner_tech_3d"
+        model_data = dummy_model_data.assign(
+            partner_tech_3d=partner_tech_3d, partner_carrier=partner_carrier
+        )
+        attrs = eval_attrs.EvalAttrs(
+            input_data=model_data, equation_name="foo", math=dummy_model_math
+        )
+        func = helper_functions._registry["expression"]["select_from_lookup_arrays"](
+            return_type="array", attrs=attrs
+        )
+        result = func(
+            source,
+            techs=model_data.partner_tech_3d,
+            carriers=model_data.partner_carrier,
+        )
+        assert result.sel(nodes="foo", techs="foobar", carriers="foo") == source.sel(
+            nodes="foo", techs="bazfoo", carriers="bar"
+        )
+        assert result.sel(nodes="foo", techs="foobar", carriers="bar") == source.sel(
+            nodes="foo", techs="bazfoo", carriers="foo"
+        )
+        assert result.sel(nodes="bar", techs="foobar", carriers="foo") == source.sel(
+            nodes="bar", techs="foobaz", carriers="bar"
+        )
+        assert result.sel(nodes="bar", techs="foobar", carriers="bar") == source.sel(
+            nodes="bar", techs="foobaz", carriers="foo"
+        )
+        assert np.isnan(result.sel(nodes="foo", techs="foobaz", carriers="foo"))
+
+    def test_select_from_lookup_arrays_fail_extra_dim_not_in_component(
+        self, expression_select_from_lookup_arrays, dummy_model_data
+    ):
+        with pytest.raises(exceptions.BackendError) as excinfo:
+            expression_select_from_lookup_arrays(
+                dummy_model_data.only_techs,
+                techs=dummy_model_data.lookup_multi_dim_techs,
+            )
+        assert check_error_or_warning(
+            excinfo, ["Cannot select items from `only_techs`", "nodes"]
+        )
+
+    def test_select_from_lookup_arrays_model_build_with_node_tech_lookup(self):
+        from tests.common import util
+
+        math = {
+            "lookups": {"partner_tech": {"dtype": "string"}},
+            "constraints": {
+                "partner_cap": {
+                    "foreach": ["nodes", "techs", "carriers"],
+                    "where": "base_tech==supply AND carrier_out",
+                    "equations": [
+                        {
+                            "expression": (
+                                "flow_cap <= select_from_lookup_arrays("
+                                "flow_cap, techs=partner_tech) * 0.5"
+                            )
+                        }
+                    ],
+                }
+            },
+        }
+        overrides = {
+            "nodes.a.techs.test_supply_elec.partner_tech": "test_storage",
+            "nodes.b.techs.test_supply_elec.partner_tech": "test_storage",
+        }
+        model = util.build_test_model(
+            overrides, "simple_storage,two_hours", math_dict=math
+        )
+        model.build(backend="pyomo")
+        built = model.backend.constraints["partner_cap"]
+        flow_cap = model.backend.variables["flow_cap"]
+        assert built.notnull().sum() == 2
+        for node in ("a", "b"):
+            expr = str(
+                built.sel(nodes=node, techs="test_supply_elec", carriers="electricity")
+                .item()
+                .expr
+            )
+            supply_var = str(
+                flow_cap.sel(
+                    nodes=node, techs="test_supply_elec", carriers="electricity"
+                ).item()
+            )
+            storage_var = str(
+                flow_cap.sel(
+                    nodes=node, techs="test_storage", carriers="electricity"
+                ).item()
+            )
+            assert supply_var in expr
+            assert storage_var in expr
 
     def test_select_from_lookup_arrays_fail_dim_not_in_component(
         self, expression_select_from_lookup_arrays, dummy_model_data

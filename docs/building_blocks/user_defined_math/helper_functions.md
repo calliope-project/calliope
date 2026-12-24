@@ -29,6 +29,7 @@ Using `select_from_lookup_arrays(..., dim_name=lookup_array)` allows you to appl
 
 The lookup array data must be indexed over the same dimension as the data they contain.
 So, a lookup array that will move data in the `timestep` dimension must be indexed over the `timestep` dimension.
+Any additional dimensions on a lookup array that are not explicitly looked up (for example, `nodes` in `select_from_lookup_arrays(flow_cap, techs=partner_tech)` where `partner_tech` is indexed over `nodes` and `techs`) default to the source array's index along those dimensions and must exist on the source array.
 
 ## get_val_at_index
 
