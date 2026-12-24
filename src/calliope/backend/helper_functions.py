@@ -386,14 +386,12 @@ class SelectFromLookupArrays(ParsingHelperFunction):
         broadcasted_lookups = xr.broadcast(*lookup_data.values())
         ixs = {}
         masks = []
-        stacked_coords = None
+        stacked_coords = broadcasted_lookups[0].stack({dim: stack_dims})[dim]
 
         # Turn string lookup values to numeric ones.
         # We stack the dimensions to handle multidimensional lookups
         for index_dim, lookup_da in zip(lookup_data.keys(), broadcasted_lookups):
             stacked_lookup = lookup_da.stack({dim: stack_dims})
-            if stacked_coords is None:
-                stacked_coords = stacked_lookup[dim]
             ix = array.indexes[index_dim].get_indexer(stacked_lookup)
             if (ix == -1).all():
                 received_lookup = lookup_data[index_dim].to_series().dropna()
@@ -404,15 +402,12 @@ class SelectFromLookupArrays(ParsingHelperFunction):
             masks.append(ix >= 0)
 
         # Default lookup dimensions not being explicitly looked up to the source index.
-        if stacked_coords is not None:
-            for extra_dim in stack_dims:
-                if extra_dim in ixs:
-                    continue
-                ix = array.indexes[extra_dim].get_indexer(stacked_coords[extra_dim])
-                ixs[extra_dim] = xr.DataArray(
-                    np.fmax(0, ix), coords={dim: stacked_coords}
-                )
-                masks.append(ix >= 0)
+        for extra_dim in stack_dims:
+            if extra_dim in ixs:
+                continue
+            ix = array.indexes[extra_dim].get_indexer(stacked_coords[extra_dim])
+            ixs[extra_dim] = xr.DataArray(np.fmax(0, ix), coords={dim: stacked_coords})
+            masks.append(ix >= 0)
 
         # Create a mask to nullify any lookup values that are not given (i.e., are np.nan in the lookup array)
         mask = functools.reduce(lambda x, y: x & y, masks)
