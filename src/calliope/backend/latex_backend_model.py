@@ -448,9 +448,13 @@ class LatexBackendModel(backend_model.BackendModelGenerator):
             return
         expr_da = self.global_expressions[name]
 
-        expr_da.attrs["math_repr"] = rf"\textbf{{{name}}}" + self._dims_to_var_string(
-            expr_da
-        )
+        math_repr = rf"\textbf{{{name}}}" + self._dims_to_var_string(expr_da)
+        expr_da.attrs["math_repr"] = math_repr
+        if "equation_strings" in expr_da.attrs:
+            expr_da.attrs["equation_strings"] = [
+                {**eq, "expression": f"{math_repr} = {eq['expression']}"}
+                for eq in expr_da.attrs["equation_strings"]
+            ]
         self._generate_math_string("global_expressions", name, expr_da)
 
     def add_variable(  # noqa: D102, override
