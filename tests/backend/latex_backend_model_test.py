@@ -99,8 +99,7 @@ class TestLatexBackendModel:
         assert math_string
         assert (
             r"\textbf{expr}_\text{node,tech} = "
-            r"\textbf{multi_dim_var}_\text{node,tech} + \textit{no_dims}"
-            in math_string
+            r"\textbf{multi_dim_var}_\text{node,tech} + \textit{no_dims}" in math_string
         )
 
     @pytest.mark.parametrize(
@@ -157,19 +156,16 @@ class TestLatexBackendModel:
         ]
         assert (
             r"\qquad \textbf{my_expr}_\text{node,tech} = "
-            r"\textbf{multi_dim_var}_\text{node,tech} + 1\\[2em]"
-            in math_string
+            r"\textbf{multi_dim_var}_\text{node,tech} + 1\\[2em]" in math_string
         )
         assert (
             r"\qquad \textbf{my_expr}_\text{node,tech} = "
-            r"\textbf{multi_dim_var}_\text{node,tech} + 2\\[2em]"
-            in math_string
+            r"\textbf{multi_dim_var}_\text{node,tech} + 2\\[2em]" in math_string
         )
         doc = temp_dummy_latex_backend_model.generate_math_doc(format="md")
         assert (
             r"\textbf{my\_expr}_\text{node,tech} = "
-            r"\textbf{multi\_dim\_var}_\text{node,tech} + 1"
-            in doc
+            r"\textbf{multi\_dim\_var}_\text{node,tech} + 1" in doc
         )
 
     @pytest.mark.parametrize(
