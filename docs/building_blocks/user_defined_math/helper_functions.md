@@ -100,5 +100,6 @@ It will therefore be indexed over `[techs, nodes, carriers, date]` instead of `[
 ## sum_next_n
 
 Use the `sum_next_n(<math_component>, <dimension>, <rolling_horizon_window>)` to sum over a rolling window in a given dimension.
+The window starts at the current item and includes it, so `sum_next_n(flow_out, timesteps, 2)` sums the current and the next timestep.
 This can be useful in demand-side management constraints, where demand can be shifted within a limited window, e.g. 4 hours.
 It can also be useful in tracking startup/shutdown periods when optimising with unit commitment.

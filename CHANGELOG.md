@@ -2,6 +2,9 @@
 
 ### User-facing changes
 
+|fixed| `sum_next_n(..., N)` math documentation gives the upper summation limit as `N - 1` steps after the current one, matching the `N` items which are summed (#938).
+Its docstring now states that `N` includes the current item.
+
 |changed| documentation directory structure to match URLs to the navigation branch names (#892).
 
 |fixed| documented references to dropped config item `use_cap_results` for passing results from a capacity expansion run to an operate run (#903).
