@@ -589,13 +589,22 @@ class TestAsMathString:
             == r"\sum\limits_{\substack{\text{timestep} \in \text{timesteps} \text{ if } \text{date}(\text{timestep}) = \text{d}}} (\textbf{foo}_\text{timestep,node})"
         )
 
+    def test_expression_sum_next_n_parameter_n(self, expression_sum_next_n):
+        expression_sum_next_n_string = expression_sum_next_n(
+            r"\textbf{foo}_\text{timestep}", "timesteps", r"\textit{horizon}"
+        )
+        assert (
+            expression_sum_next_n_string
+            == r"\sum\limits_{\text{t}=\text{timestep}}^{\text{timestep}+\textit{horizon}-1} (\textbf{foo}_\text{t})"
+        )
+
     def test_expression_sum_next_n_onedim(self, expression_sum_next_n):
         expression_sum_next_n_string = expression_sum_next_n(
             r"\textbf{foo}_\text{timestep}", "timesteps", 4
         )
         assert (
             expression_sum_next_n_string
-            == r"\sum\limits_{\text{t}=\text{timestep}}^{\text{timestep}+4} (\textbf{foo}_\text{t})"
+            == r"\sum\limits_{\text{t}=\text{timestep}}^{\text{timestep}+3} (\textbf{foo}_\text{t})"
         )
 
     def test_expression_sum_next_n_multidim(self, expression_sum_next_n):
@@ -604,7 +613,7 @@ class TestAsMathString:
         )
         assert (
             expression_sum_next_n_string
-            == r"\sum\limits_{\text{t}=\text{timestep}}^{\text{timestep}+4} (\textbf{foo}_\text{t,node})"
+            == r"\sum\limits_{\text{t}=\text{timestep}}^{\text{timestep}+3} (\textbf{foo}_\text{t,node})"
         )
 
     @pytest.mark.parametrize("fixture", ["where_map_dim", "expression_map_dim"])

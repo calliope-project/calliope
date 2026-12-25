@@ -781,7 +781,7 @@ class GroupDatetime(ParsingHelperFunction):
 
 
 class SumNextN(ParsingHelperFunction):
-    """Sum the next N items in an array.
+    """Sum N items in an array, starting from the current one.
 
     Works best for ordered arrays (datetime, integer) and is equivalent to a summation over a rolling window.
     """
@@ -796,10 +796,16 @@ class SumNextN(ParsingHelperFunction):
             array, {self._dim_iterator(over): new_iterator}, "replace"
         )
 
-        return rf"\sum\limits_{{\text{{{new_iterator}}}={over_singular}}}^{{{over_singular}+{N}}} ({updated_iterator_array})"
+        # The window includes the current item, so it ends `N - 1` items after it.
+        try:
+            offset = f"{int(N) - 1}"
+        except ValueError:  # `N` is a parameter, so only its math string is known
+            offset = f"{N}-1"
+
+        return rf"\sum\limits_{{\text{{{new_iterator}}}={over_singular}}}^{{{over_singular}+{offset}}} ({updated_iterator_array})"
 
     def as_array(self, array: xr.DataArray, over: xr.DataArray, N: int) -> xr.DataArray:
-        """Sum values from current up to N from current on the dimension `over`.
+        """Sum `N` values, from the current one onwards, on the dimension `over`.
 
         Works best for ordered arrays (datetime, integer).
 
@@ -807,7 +813,7 @@ class SumNextN(ParsingHelperFunction):
         Args:
             array (xr.DataArray): Math component array.
             over (str): Dimension over which to sum
-            N (int): number of items beyond the current value to sum from
+            N (int): number of items to sum, including the current one (`N=1` returns the current value)
 
         Returns:
             xr.DataArray:
@@ -822,7 +828,7 @@ class SumNextN(ParsingHelperFunction):
               E.g. `where: timesteps<=get_val_at_index(timesteps=-24)` if N == 24.
             - This function is based on an integer number of steps from the current step.
               For datetime dimensions like `timesteps`, you will (a) need to be using a regular time frequency (e.g. hourly) and (b) update `N` to reflect the resolution of your time dimension
-              (N = 4 in if resample.timesteps=`1h` -> N = 2 if resample.timesteps=`2h`).
+              (N = 4 if resample.timesteps=`1h` -> N = 2 if resample.timesteps=`2h`).
 
         Examples:
             One common use-case is to collate N timesteps beyond a given timestep to apply a constraint to it
