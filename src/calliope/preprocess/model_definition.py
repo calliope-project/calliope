@@ -15,10 +15,21 @@ from calliope.util.tools import listify
 LOGGER = logging.getLogger(__name__)
 
 
+def _parse_override_dict(override_dict):
+    if override_dict is None or isinstance(override_dict, dict):
+        return override_dict
+    if isinstance(override_dict, str):
+        parsed = read_rich_yaml(override_dict)
+        if isinstance(parsed, dict):
+            return parsed
+        raise exceptions.ModelError('override_dict string must parse to a YAML/JSON mapping')
+    raise TypeError('override_dict must be a dict or YAML/JSON string')
+
+
 def prepare_model_definition(
     model_definition: dict,
     scenario: str | None = None,
-    override_dict: dict | None = None,
+    override_dict: dict | str | None = None,
     math_dict: dict | None = None,
     definition_path: str | Path | None = None,
     **kwargs,
@@ -45,7 +56,7 @@ def prepare_model_definition(
     """
     # Apply overrides and similar modifications 'on top' of the given definition
     model_def_dict, applied_overrides = _load_scenario_overrides(
-        model_definition, scenario, override_dict
+        model_definition, scenario, _parse_override_dict(override_dict)
     )
     model_def_dict = TemplateSolver(model_def_dict).resolved_data
     model_def_dict.union({"config.init": kwargs}, allow_override=True)
@@ -70,7 +81,7 @@ def prepare_model_definition(
 def _load_scenario_overrides(
     model_definition: dict,
     scenario: str | None = None,
-    override_dict: dict | None = None,
+    override_dict: dict | str | None = None,
 ) -> tuple[AttrDict, str]:
     """Apply user-defined overrides to the model definition.
 
