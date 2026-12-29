@@ -19,7 +19,12 @@ def _parse_override_dict(override_dict):
     if override_dict is None or isinstance(override_dict, dict):
         return override_dict
     if isinstance(override_dict, str):
-        parsed = read_rich_yaml(override_dict)
+        try:
+            parsed = read_rich_yaml(override_dict)
+        except ValueError as err:
+            raise exceptions.ModelError(
+                'override_dict string must parse to a YAML/JSON mapping'
+            ) from err
         if isinstance(parsed, dict):
             return parsed
         raise exceptions.ModelError('override_dict string must parse to a YAML/JSON mapping')
