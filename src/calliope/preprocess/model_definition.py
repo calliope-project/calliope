@@ -23,12 +23,14 @@ def _parse_override_dict(override_dict):
             parsed = read_rich_yaml(override_dict)
         except ValueError as err:
             raise exceptions.ModelError(
-                'override_dict string must parse to a YAML/JSON mapping'
+                "override_dict string must parse to a YAML/JSON mapping"
             ) from err
         if isinstance(parsed, dict):
             return parsed
-        raise exceptions.ModelError('override_dict string must parse to a YAML/JSON mapping')
-    raise TypeError('override_dict must be a dict or YAML/JSON string')
+        raise exceptions.ModelError(
+        "override_dict string must parse to a YAML/JSON mapping"
+        )
+    raise TypeError("override_dict must be a dict or YAML/JSON string")
 
 
 def prepare_model_definition(
