@@ -28,7 +28,7 @@ def _parse_override_dict(override_dict):
         if isinstance(parsed, dict):
             return parsed
         raise exceptions.ModelError(
-        "override_dict string must parse to a YAML/JSON mapping"
+            "override_dict string must parse to a YAML/JSON mapping"
         )
     raise TypeError("override_dict must be a dict or YAML/JSON string")
 
