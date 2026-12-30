@@ -11,11 +11,7 @@ def test_validate_override_dict_passthrough():
 
 @pytest.mark.parametrize(
     "override_dict",
-    [
-        "config:\n  solver: highs\n",
-        '{"config": {"solver": "highs"}}',
-        42,
-    ],
+    ["config:\n  solver: highs\n", '{"config": {"solver": "highs"}}', 42],
 )
 def test_validate_override_dict_rejects_non_dict(override_dict):
     with pytest.raises(TypeError, match="override_dict must be a dict"):
