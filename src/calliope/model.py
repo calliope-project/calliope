@@ -67,7 +67,7 @@ def read_yaml(
             Comma delimited string of pre-defined `scenarios` to apply to the model.
             Defaults to None.
         override_dict (dict | None, optional):
-            Additional overrides to apply to `config`.
+            Additional overrides to apply to the model definition.
             These will be applied *after* applying any defined `scenario` overrides.
             Defaults to None.
         math_dict (dict | None, optional):
@@ -105,7 +105,7 @@ def read_dict(
             Comma delimited string of pre-defined `scenarios` to apply to the model.
             Defaults to None.
         override_dict (dict | None, optional):
-            Additional overrides to apply to `config`.
+            Additional overrides to apply to the model definition.
             These will be applied *after* applying any defined `scenario` overrides.
             Defaults to None.
         math_dict (dict | None, optional):

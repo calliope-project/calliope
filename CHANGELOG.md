@@ -24,7 +24,11 @@ A new check warns if `flow_ramping` is used with timesteps shorter than one hour
 
 |fixed| YAML written by Calliope, such as the YAML snippets in the math documentation, shows a string that spans several lines (e.g., a multi-line `where` or `expression`) as a literal block instead of a quoted string with `\n` escapes (#928).
 
+|fixed| documentation no longer states that `override_dict` accepts a YAML string in `calliope.read_yaml` (it must be a dictionary), see #729.
+
 ### Internal changes
+
+|changed| `override_dict` is merged into the model definition once, after the scenario, instead of both before and after it.
 
 |fixed| Improved HiGHS backend: faster shadow price extraction; batched variable and constraint construction, leading to model build times on a similar order as the Gurobi backend
 
