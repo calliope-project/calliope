@@ -39,7 +39,7 @@ There are two ways to override a base model when running in Python which are ana
     model = calliope.read_yaml("model.yaml", scenario="milp")
     ```
 
-2. By passing the `override_dict` argument, which is a Python dictionary, a [calliope.attrdict.AttrDict][], or a YAML string of overrides:
+2. By passing the `override_dict` argument, which is a Python dictionary or a [calliope.attrdict.AttrDict][] of overrides:
 
     ```python
     model = calliope.read_yaml(

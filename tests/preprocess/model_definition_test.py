@@ -64,6 +64,36 @@ class TestScenarioOverrides:
         assert model_def == {"shared_value": 1, "left_value": 2, "right_value": 3}
         assert applied_overrides == "shared;left;right"
 
+    def test_override_dict_has_priority_over_scenario_overrides(self):
+        """Values are taken from override_dict, then the scenario, then the model."""
+        definition = {
+            "techs.gas": {"flow_cap_max": 1, "lifetime": 1, "name": "model"},
+            "overrides.big_gas.techs.gas": {"flow_cap_max": 2, "lifetime": 2},
+        }
+
+        model_def, _ = _load_scenario_overrides(
+            definition, "big_gas", {"techs.gas.flow_cap_max": 3}
+        )
+
+        assert model_def == {
+            "techs": {"gas": {"flow_cap_max": 3, "lifetime": 2, "name": "model"}}
+        }
+
+    def test_override_dict_can_alter_scenario_collections(self):
+        """Scenario overrides can be changed in override_dict."""
+        definition = {
+            "scenarios.A": ["one"],
+            "overrides": {"one": {"first": 1}, "two": {"second": 1}},
+        }
+        override_dict = {"scenarios.A": ["one", "two"], "overrides.two.second": 2}
+
+        model_def, applied_overrides = _load_scenario_overrides(
+            definition, "A", override_dict
+        )
+
+        assert model_def == {"first": 1, "second": 2}
+        assert applied_overrides == "one;two"
+
     @pytest.mark.parametrize(
         ("entries", "unknown_name"), [({"techs.foo.bar": 1}, "techs"), ("foo", "foo")]
     )

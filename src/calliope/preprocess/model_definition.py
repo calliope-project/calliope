@@ -7,7 +7,6 @@ from pathlib import Path
 
 from calliope import exceptions
 from calliope.attrdict import AttrDict
-from calliope.io import read_rich_yaml, to_yaml
 from calliope.preprocess.model_math import initialise_math
 from calliope.schemas import CalliopeAttrs
 from calliope.util.tools import listify
@@ -31,7 +30,7 @@ def prepare_model_definition(
     - init_kwargs > override_dict > scenarios > data section > template
 
     Args:
-        model_definition (str | Path | dict): model data file or dictionary.
+        model_definition (dict): model definition dictionary.
         scenario (str | None, optional): scenario to run. Defaults to None.
         override_dict (dict | None, optional): additional overrides. Defaults to None.
         math_dict (dict | None, optional):
@@ -41,7 +40,7 @@ def prepare_model_definition(
         **kwargs: Initialisation overrides.
 
     Returns:
-        tuple[AttrDict, str]: fully defined setup
+        CalliopeAttrs: validated model attributes.
     """
     # Apply overrides and similar modifications 'on top' of the given definition
     model_def_dict, applied_overrides = _load_scenario_overrides(
@@ -74,6 +73,9 @@ def _load_scenario_overrides(
 ) -> tuple[AttrDict, str]:
     """Apply user-defined overrides to the model definition.
 
+    The order of priority is: override_dict > scenario > model definition.
+    Higher priorities may alter attributes of lower ones.
+
     Args:
         model_definition (dict):
             Model definition dictionary.
@@ -89,76 +91,72 @@ def _load_scenario_overrides(
             1. Model definition with overrides applied.
             2. Expansion of scenarios (which are references to model overrides) into a list of named override(s) that have been applied.
     """
-    model_def_dict = AttrDict(model_definition)
+    initial_model_def = AttrDict(model_definition)
+    model_def = initial_model_def.copy()
+    user_overrides = AttrDict(override_dict)
 
-    # The input files are allowed to override other model defaults
-    model_def_with_overrides = model_def_dict.copy()
-
-    # Apply override_dict first so it can overwrite scenario definitions
-    overrides = AttrDict(override_dict)
-    model_def_with_overrides.union(
-        overrides, allow_override=True, allow_replacement=True
+    # 1. Collect the available scenarios and overrides.
+    scenario_defs = _pop_scenario_sections(model_def)
+    scenario_defs.union(
+        _pop_scenario_sections(user_overrides),
+        allow_override=True,
+        allow_replacement=True,
     )
 
-    # Apply scenario overrides (with override_dict modifications if present)
-    scenario_overrides = model_def_with_overrides.pop("overrides", {})
-    scenarios = model_def_with_overrides.pop("scenarios", {})
+    # 2. Apply the requested scenario.
+    applied_overrides: list[str] = []
     if scenario is not None:
+        overrides = scenario_defs.get("overrides", {})
         applied_overrides = _load_overrides_from_scenario(
-            scenario, scenario_overrides, scenarios
+            scenario, overrides, scenario_defs.get("scenarios", {})
         )
         LOGGER.info(
             f"(scenarios, {scenario} ) | Applying the following overrides: {applied_overrides}."
         )
-        overrides_from_scenario = _combine_overrides(
-            scenario_overrides, applied_overrides
+        model_def.union(
+            _combine_overrides(overrides, applied_overrides),
+            allow_override=True,
+            allow_replacement=True,
         )
-        model_def_with_overrides.union(
-            overrides_from_scenario, allow_override=True, allow_replacement=True
-        )
-    else:
-        applied_overrides = []
 
-    # Second pass of applying override_dict after applying scenarios,
-    # so it can overwrite scenarios (it has the highest priority)
-    if overrides:
-        # Remove scenarios/overrides since they were already applied.
-        overrides.pop("scenarios", None)
-        overrides.pop("overrides", None)
-        model_def_with_overrides.union(
-            overrides, allow_override=True, allow_replacement=True
-        )
-    if "locations" in model_def_with_overrides.keys():
+    # 3. Apply override_dict last, as it has the highest priority.
+    model_def.union(user_overrides, allow_override=True, allow_replacement=True)
+
+    if "locations" in model_def:
         # TODO: remove in v0.7.1
         exceptions.warn(
             "`locations` has been renamed to `nodes` and will stop working "
             "in v0.7.1. Please update your model configuration accordingly.",
             FutureWarning,
         )
-        model_def_with_overrides["nodes"] = model_def_with_overrides["locations"]
-        del model_def_with_overrides["locations"]
+        model_def["nodes"] = model_def.pop("locations")
 
-    _log_overrides(model_def_dict, model_def_with_overrides)
+    _log_overrides(initial_model_def, model_def)
 
-    return (model_def_with_overrides, ";".join(applied_overrides))
+    return model_def, ";".join(applied_overrides)
 
 
-def _combine_overrides(overrides: AttrDict, scenario_overrides: list[str]):
-    combined_override_dict = AttrDict()
-    for override in scenario_overrides:
+def _pop_scenario_sections(definition: AttrDict) -> AttrDict:
+    """Remove the `scenarios` and `overrides` sections from a definition and return them."""
+    sections = AttrDict()
+    for name in ("scenarios", "overrides"):
+        if name in definition:
+            sections[name] = definition.pop(name)
+    return sections
+
+
+def _combine_overrides(overrides: AttrDict, names: list[str]) -> AttrDict:
+    """Merge the named overrides, which must not define the same key twice."""
+    combined = AttrDict()
+    for name in names:
         try:
-            yaml_string = to_yaml(overrides[override])
-            override_with_imports = read_rich_yaml(yaml_string)
-        except KeyError:
-            raise exceptions.ModelError(f"Override `{override}` is not defined.")
-        try:
-            combined_override_dict.union(override_with_imports, allow_override=False)
+            combined.union(overrides[name], allow_override=False)
         except KeyError as e:
             raise exceptions.ModelError(
-                f"{str(e)[1:-1]}. Already specified but defined again in override `{override}`."
+                f"{str(e)[1:-1]}. Already specified but defined again in override `{name}`."
             )
 
-    return combined_override_dict
+    return combined
 
 
 def _load_overrides_from_scenario(
